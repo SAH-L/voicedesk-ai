@@ -21,6 +21,14 @@ if str(_ROOT) not in sys.path:
 os.environ.setdefault("NLU_LOG_ENABLED", "false")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _clinic_profile():
+    """Existing tests see the clinic data, as before profiles existed."""
+    from core.profile import activate, load_profile
+
+    activate(load_profile("clinic"))
+
+
 @pytest.fixture(autouse=True)
 def _isolate_logs(tmp_path, monkeypatch):
     """Redirect any turn logging into a temp dir."""

@@ -88,9 +88,10 @@ def test_out_of_range_vad_threshold_is_corrected():
 
 
 def test_inverted_business_hours_are_corrected():
-    c = _fresh(BUSINESS_HOURS_START="18", BUSINESS_HOURS_END="8")
+    c = _fresh()
+    c.business.hours_start, c.business.hours_end = 18, 8
     c.validate()
-    assert c.business.hours_start == 8 and c.business.hours_end == 18
+    assert c.business.hours_start == 9 and c.business.hours_end == 17
 
 
 def test_malformed_numbers_fall_back_to_defaults():

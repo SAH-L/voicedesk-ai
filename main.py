@@ -4,6 +4,7 @@ AI Voice Receptionist — entry point.
     python main.py            run the voice loop
     python main.py --check    validate config and load models, then exit
     python main.py --text     text-only REPL (no microphone or speakers)
+    add --profile <id> to pick a business (default: clinic)
 """
 
 from __future__ import annotations
@@ -75,14 +76,32 @@ def run_check(cfg) -> int:
     return 0
 
 
+def _profile_arg(argv: list[str]) -> str:
+    for i, a in enumerate(argv):
+        if a == "--profile" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--profile="):
+            return a.split("=", 1)[1]
+    return "clinic"
+
+
 def main() -> int:
     from config import cfg
+    from core.profile import ProfileError, activate, load_profile
 
     cfg.setup_logging()
-    args = set(sys.argv[1:])
+    argv = sys.argv[1:]
+    args = set(argv)
+
+    try:
+        profile = load_profile(_profile_arg(argv))
+    except ProfileError as e:
+        print(f"❌ {e}")
+        return 1
+    activate(profile)
 
     print("=" * 62)
-    print(f"  🎙️  {cfg.business.name} — AI Voice Receptionist")
+    print(f"  🎙️  {cfg.business.name} — AI Voice Receptionist  [profile: {profile.id}]")
     print("=" * 62)
     _banner(cfg)
 

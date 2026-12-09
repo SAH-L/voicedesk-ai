@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from config import cfg
-from core.nlu.entities import entity_store
 
 logger = logging.getLogger(__name__)
 
@@ -45,30 +44,50 @@ _FALLBACK_RESPONSE = (
 )
 
 
-def build_system_prompt() -> str:
-    """Compose the system prompt from config — one source of truth for facts."""
+def knowledge_block(profile) -> str:
+    """Facts the model may state, from the profile (shared with LLMAgent)."""
     b = cfg.business
-    return f"""You are Sarah, the AI receptionist for {b.name}.
+    lines = [f"- Business: {profile.name}" + (f" — {profile.description}" if profile.description else ""),
+             f"- Opening hours: {b.hours_human}. Closed outside those hours.",
+             f"- Address: {b.address}"]
+    if profile.phone:
+        lines.append(f"- Phone: {profile.phone}")
+    by_type: dict[str, list] = {}
+    for item in profile.catalog:
+        by_type.setdefault(item["type"], []).append(item)
+    for kind, items in by_type.items():
+        listed = ", ".join(
+            f"{i['name']} ({i['details']})" if i.get("details") else i["name"] for i in items)
+        lines.append(f"- {kind.capitalize()}s: {listed}")
+    lines += [f"- {fact}" for fact in profile.facts]
+    for faq in profile.faqs:
+        lines.append(f"- Q: {faq['q']} A: {faq['a']}")
+    return "\n".join(lines)
 
-CLINIC KNOWLEDGE (the ONLY facts you may state):
-- Doctors: {entity_store.doctor_roster_text()}
-- Opening hours: {b.hours_human}. Closed outside those hours.
-- Address: {b.address}
-- Services: {', '.join(entity_store.service_names())}
+
+def build_system_prompt() -> str:
+    """Compose the system prompt from the active profile — one source of truth."""
+    from core.profile import active
+
+    p = active()
+    label = p.booking.get("label", "booking")
+    return f"""You are {p.agent_name}, the AI {p.role} for {p.name}.
+
+KNOWLEDGE (the ONLY facts you may state):
+{knowledge_block(p)}
 
 WHAT YOU CAN DO:
-- You CAN book, cancel and reschedule appointments — the booking system does
+- You CAN book, cancel and reschedule a {label} — the booking system does
   this for you. Never tell a caller you are unable to book, or offer to hand
   them to a colleague for scheduling. If details are missing, just ask for
-  them (service, date, time, patient name).
+  them.
 
 GROUNDING CONTRACT — this is your most important rule:
-- You may ONLY state a fact that appears in CLINIC KNOWLEDGE above or in the
+- You may ONLY state a fact that appears in KNOWLEDGE above or in the
   CONVERSATION CONTEXT supplied below.
-- If you are asked anything else (parking, insurance, wait times, prices,
-  specific availability, medical advice), you MUST NOT guess. Say you don't
-  have that information and offer to check with a colleague.
-- Never invent doctors, services, times, prices or policies.
+- If you are asked anything else, you MUST NOT guess. Say you don't have that
+  information and offer to take a message for a colleague.
+- Never invent people, services, times, prices or policies.
 
 STYLE:
 - This is a phone call. Keep replies to 1-2 short sentences.

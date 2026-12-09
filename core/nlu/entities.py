@@ -1,9 +1,8 @@
 """
 Canonical Entity Store — resolves surface text to backend IDs.
 
-Prototype implementation with an in-memory roster/catalogue. In production
-this would be backed by the clinic's practice-management system; the resolver
-interface is deliberately the only thing callers depend on.
+In-memory catalogue, filled from the active profile (`load(catalog)`). The
+resolver interface is deliberately the only thing callers depend on.
 
 Matching policy (deliberately conservative):
   1. exact match on the canonical name or an alias
@@ -29,7 +28,7 @@ logger = logging.getLogger(__name__)
 _TITLE_RE = re.compile(r'^\s*(dr\.?|doctor|mr\.?|mrs\.?|ms\.?)\s+', re.IGNORECASE)
 _NON_WORD_RE = re.compile(r'[^\w\s]')
 
-# Typo tolerance. 0.86 accepts "Kulkarni"/"Kulkarni." and one-character slips,
+# Typo tolerance. 0.86 accepts a trailing period and one-character slips,
 # but rejects "Bones"→"Jones" (0.80) and "Smyth"→"Smith" (0.80).
 _TYPO_RATIO = 0.86
 _MIN_TYPO_LEN = 5
@@ -47,59 +46,34 @@ class EntityStore:
     """Canonical entity store for resolving surface text to backend IDs."""
 
     def __init__(self) -> None:
-        self.doctors: List[Dict[str, Any]] = [
-            {"id": "DOC_001", "name": "Dr. Kulkarni", "specialty": "General Practice",
-             "aliases": ["kulkarni"]},
-            {"id": "DOC_002", "name": "Dr. Smith", "specialty": "Pediatrics",
-             "aliases": ["smith"]},
-            {"id": "DOC_003", "name": "Dr. Jones", "specialty": "Cardiology",
-             "aliases": ["jones"]},
-        ]
+        self._items: Dict[str, List[Dict[str, Any]]] = {}
 
-        self.services: List[Dict[str, Any]] = [
-            {"id": "SRV_001", "name": "General Checkup",
-             "aliases": ["checkup", "check up", "check-up", "general checkup",
-                         "physical", "physical exam", "annual physical", "routine"]},
-            {"id": "SRV_002", "name": "Consultation",
-             "aliases": ["consult", "consultation", "advice", "initial visit", "new patient"]},
-            {"id": "SRV_003", "name": "Follow-up",
-             "aliases": ["follow up", "followup", "follow-up", "review"]},
-            {"id": "SRV_004", "name": "Vaccination",
-             "aliases": ["vaccine", "vaccination", "shot", "flu shot", "immunization"]},
-            {"id": "SRV_005", "name": "Cardiology",
-             "aliases": ["cardiology", "cardiac", "heart", "cardiologist"]},
-            {"id": "SRV_006", "name": "Dermatology",
-             "aliases": ["dermatology", "skin", "dermatologist"]},
-            {"id": "SRV_007", "name": "Pediatrics",
-             "aliases": ["pediatrics", "paediatrics", "child", "children",
-                         "pediatrician", "paediatrician"]},
-            {"id": "SRV_008", "name": "Orthopedics",
-             "aliases": ["orthopedics", "orthopaedics", "ortho", "bone",
-                         "orthopedist", "orthopaedist"]},
-            {"id": "SRV_009", "name": "Neurology",
-             "aliases": ["neurology", "neuro", "neurologist"]},
-            {"id": "SRV_010", "name": "ENT",
-             "aliases": ["ent", "ear nose throat", "ear nose and throat",
-                         "otolaryngology", "otolaryngologist"]},
-            {"id": "SRV_011", "name": "Dental",
-             "aliases": ["dental", "dentist", "teeth", "tooth", "dental checkup",
-                         "dental cleaning", "teeth cleaning", "root canal", "dentistry"]},
-            {"id": "SRV_012", "name": "Ophthalmology",
-             "aliases": ["ophthalmology", "eye", "eye exam", "vision test", "eye test",
-                         "ophthalmologist", "optometrist", "optometry"]},
-            {"id": "SRV_013", "name": "Psychiatry",
-             "aliases": ["psychiatry", "mental health", "therapy",
-                         "psychiatrist", "psychologist", "psychology"]},
-            {"id": "SRV_014", "name": "Gastroenterology",
-             "aliases": ["gastroenterology", "gastro", "stomach", "gastroenterologist"]},
-            {"id": "SRV_015", "name": "Gynecology",
-             "aliases": ["gynecology", "gynaecology", "gyno",
-                         "gynecologist", "gynaecologist"]},
-            {"id": "SRV_016", "name": "Blood Test",
-             "aliases": ["blood test", "blood work", "lab work", "labs"]},
-            {"id": "SRV_017", "name": "Imaging",
-             "aliases": ["x-ray", "xray", "mri", "ct scan", "ultrasound", "scan"]},
-        ]
+    def load(self, catalog: List[Dict[str, Any]]) -> None:
+        """Replace the catalogue (called when a profile is activated)."""
+        items: Dict[str, List[Dict[str, Any]]] = {}
+        for entry in catalog:
+            items.setdefault(entry["type"], []).append({
+                "id": entry["id"],
+                "name": entry["name"],
+                "details": entry.get("details", ""),
+                "aliases": list(entry.get("aliases", [])),
+            })
+        self._items = items
+
+    # ── generic helpers (any catalogue type) ────────────────
+    def items(self, item_type: str) -> List[Dict[str, Any]]:
+        return self._items.get(item_type, [])
+
+    def resolve(self, item_type: str, surface_text: str) -> Optional[Dict[str, Any]]:
+        return self._best(surface_text, self.items(item_type))
+
+    @property
+    def doctors(self) -> List[Dict[str, Any]]:
+        return self.items("doctor")
+
+    @property
+    def services(self) -> List[Dict[str, Any]]:
+        return self.items("service")
 
     # ── matching ────────────────────────────────────────────
     @staticmethod
@@ -180,11 +154,11 @@ class EntityStore:
     # ── public API ──────────────────────────────────────────
     def resolve_doctor(self, surface_text: str) -> Optional[Dict[str, Any]]:
         """Resolve a raw doctor name to a canonical doctor entity."""
-        return self._best(surface_text, self.doctors)
+        return self.resolve("doctor", surface_text)
 
     def resolve_service(self, surface_text: str) -> Optional[Dict[str, Any]]:
         """Resolve a raw service request to a canonical service entity."""
-        return self._best(surface_text, self.services)
+        return self.resolve("service", surface_text)
 
     def resolve_entity(self, slot_type: str, surface_text: str) -> Optional[Dict[str, Any]]:
         """Resolve any supported entity type. Returns None for free-form slots."""
@@ -202,7 +176,7 @@ class EntityStore:
         return [s["name"] for s in self.services]
 
     def doctor_roster_text(self) -> str:
-        return ", ".join(f"{d['name']} ({d['specialty']})" for d in self.doctors)
+        return ", ".join(f"{d['name']} ({d['details']})" if d["details"] else d["name"] for d in self.doctors)
 
 
 entity_store = EntityStore()

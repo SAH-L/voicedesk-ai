@@ -1,9 +1,9 @@
 """
 Response Templates — deterministic Path A & B responses.
 
-Clinic facts (name, doctors, hours) come from config/entity_store rather than
-being hardcoded here, so they cannot drift from the guardrails or the LLM
-system prompt.
+Business facts (name, doctors, hours) come from the active profile and the
+entity store rather than being hardcoded here, so they cannot drift from the
+guardrails or the LLM system prompt.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 import random
 from datetime import datetime
 
-from config import cfg
 from core.nlu.entities import entity_store
 
 
@@ -78,17 +77,17 @@ def _name_suffix(slots: dict) -> str:
 
 
 # ── Greetings, fillers, escalations ─────────────────────────
-GREETINGS = [
-    f"Hello! Welcome to {cfg.business.name}. How can I help you today?",
-    f"Hi there! You've reached {cfg.business.name}. What can I do for you?",
-    f"Good day! Welcome to {cfg.business.name}. How may I assist you?",
-]
+# Business text comes from the active profile (read at call time, never at
+# import time), with neutral fallbacks when a profile has none.
+def _profile():
+    from core.profile import active
 
-GOODBYES = [
-    "Goodbye! Have a wonderful day.",
-    "Thanks for calling. Take care!",
-    "Bye now! Don't hesitate to call again.",
-]
+    return active()
+
+
+def _pick(lines, fallback) -> str:
+    return random.choice(lines or fallback)
+
 
 FILLERS = [
     "Let me check that for you.",
@@ -97,24 +96,10 @@ FILLERS = [
     "Just a second.",
 ]
 
-OUT_OF_DOMAIN = [
-    f"I'm not sure I can help with that. Here at {cfg.business.name} I can book, "
-    "cancel or reschedule appointments, and answer questions about the clinic.",
-    f"That's outside what I can help with. I'm best at managing appointments for "
-    f"{cfg.business.name}.",
-]
-
 ESCALATION = [
     "I'm sorry I'm having trouble helping you. Let me transfer you to a colleague "
     "who can assist you better.",
     "It seems like this needs a human touch. Let me connect you with someone who can help.",
-]
-
-HELP_RESPONSES = [
-    "I can book, cancel or reschedule appointments, check an existing booking, and "
-    "answer questions about our hours, location and doctors. What would you like to do?",
-    "Here's what I can do: book a new appointment, cancel or reschedule one, check "
-    "your appointment, or tell you about the clinic. How can I help?",
 ]
 
 REPEAT_RESPONSES = [
@@ -148,21 +133,27 @@ SLOT_PROMPTS = {
         "Which service are you booking? We offer general checkups, consultations, "
         "follow-ups and specialty visits.",
     ],
-    "doctor_name": [
-        f"Which doctor would you like to see? We have {entity_store.doctor_roster_text()}.",
-        "Do you have a preferred doctor? "
-        + ", ".join(entity_store.doctor_names()[:-1])
-        + f" or {entity_store.doctor_names()[-1]} are available.",
-    ],
 }
 
 
+def _doctor_prompts() -> list[str]:
+    names = entity_store.doctor_names()
+    prompts = [f"Which doctor would you like to see? We have {entity_store.doctor_roster_text()}."]
+    if len(names) > 1:
+        prompts.append("Do you have a preferred doctor? "
+                       + ", ".join(names[:-1]) + f" or {names[-1]} are available.")
+    return prompts
+
+
 def get_greeting() -> str:
-    return random.choice(GREETINGS)
+    p = _profile()
+    return p.fmt(_pick(p.greetings, [
+        "Hello! Welcome to {name}. How can I help you today?"]))
 
 
 def get_goodbye() -> str:
-    return random.choice(GOODBYES)
+    return _pick(_profile().goodbyes, [
+        "Goodbye! Have a wonderful day.", "Thanks for calling. Take care!"])
 
 
 def get_filler() -> str:
@@ -170,7 +161,10 @@ def get_filler() -> str:
 
 
 def get_out_of_domain() -> str:
-    return random.choice(OUT_OF_DOMAIN)
+    p = _profile()
+    return p.fmt(_pick(p.out_of_domain, [
+        "I'm not sure I can help with that. I can answer questions about {name} "
+        "and help with bookings."]))
 
 
 def get_escalation() -> str:
@@ -178,7 +172,10 @@ def get_escalation() -> str:
 
 
 def get_help() -> str:
-    return random.choice(HELP_RESPONSES)
+    p = _profile()
+    return p.fmt(_pick(p.help, [
+        "I can answer questions about {name} and help with bookings. "
+        "What would you like to do?"]))
 
 
 def get_repeat() -> str:
@@ -186,7 +183,11 @@ def get_repeat() -> str:
 
 
 def get_slot_prompt(slot_name: str) -> str:
-    prompts = SLOT_PROMPTS.get(slot_name, [f"Could you tell me the {slot_name.replace('_', ' ')}?"])
+    if slot_name == "doctor_name":
+        prompts = _doctor_prompts()
+    else:
+        prompts = SLOT_PROMPTS.get(
+            slot_name, [f"Could you tell me the {slot_name.replace('_', ' ')}?"])
     return random.choice(prompts)
 
 

@@ -219,16 +219,17 @@ class NLUConfig:
 
 @dataclass
 class BusinessConfig:
-    """Clinic business rules — the ONE definition used everywhere.
+    """Business rules — the ONE definition used everywhere (set by the active profile).
 
     Previously duplicated across slots.py (8-20), guardrails.py (8-18) and the
     LLM system prompt (8am-6pm), which had already drifted apart.
     """
 
-    name: str = "Apex Medical Clinic"
-    address: str = "123 Healthway Drive, Suite 100"
-    hours_start: int = 8  # 8 AM
-    hours_end: int = 18  # 6 PM
+    # Neutral defaults; core.profile.activate() fills these from the profile.
+    name: str = "our business"
+    address: str = ""
+    hours_start: int = 9
+    hours_end: int = 17
     # 0=Mon .. 6=Sun
     open_days: tuple[int, ...] = (0, 1, 2, 3, 4)
     max_booking_days_ahead: int = 180
@@ -236,13 +237,17 @@ class BusinessConfig:
     @property
     def hours_human(self) -> str:
         def fmt(h: int) -> str:
+            h %= 24
             suffix = "AM" if h < 12 else "PM"
-            hour = h if 1 <= h <= 12 else (h - 12 if h > 12 else 12)
+            hour = h % 12 or 12
             return f"{hour}:00 {suffix}"
 
         day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        if self.open_days == (0, 1, 2, 3, 4):
-            days = "Monday to Friday"
+        ds = list(self.open_days)
+        if len(ds) == 7:
+            days = "every day"
+        elif len(ds) > 2 and ds == list(range(ds[0], ds[-1] + 1)):
+            days = f"{day_names[ds[0]]} to {day_names[ds[-1]]}"
         else:
             days = ", ".join(day_names[d] for d in self.open_days)
         return f"{days}, {fmt(self.hours_start)} to {fmt(self.hours_end)}"
@@ -377,13 +382,7 @@ class Config:
             slot_confidence_pending=_get_env_float("NLU_SLOT_CONFIDENCE_PENDING", 0.40),
         )
 
-        business = BusinessConfig(
-            name=_get_env("BUSINESS_NAME", "Apex Medical Clinic"),
-            address=_get_env("BUSINESS_ADDRESS", "123 Healthway Drive, Suite 100"),
-            hours_start=_get_env_int("BUSINESS_HOURS_START", 8),
-            hours_end=_get_env_int("BUSINESS_HOURS_END", 18),
-            max_booking_days_ahead=_get_env_int("BUSINESS_MAX_DAYS_AHEAD", 180),
-        )
+        business = BusinessConfig()
 
         log_level = _get_env("LOG_LEVEL", "INFO").upper()
         logging_cfg = LoggingConfig(
@@ -450,8 +449,8 @@ class Config:
             issues.append(f"VAD_THRESHOLD={self.vad.threshold} out of range — forcing 0.5")
             self.vad.threshold = 0.5
         if self.business.hours_start >= self.business.hours_end:
-            issues.append("BUSINESS_HOURS_START must be before BUSINESS_HOURS_END — forcing 8-18")
-            self.business.hours_start, self.business.hours_end = 8, 18
+            issues.append("business hours start must be before end — forcing 9-17")
+            self.business.hours_start, self.business.hours_end = 9, 17
         if self.llm.timeout_s <= 0:
             issues.append("GEMINI_TIMEOUT_S must be > 0 — forcing 12")
             self.llm.timeout_s = 12.0
