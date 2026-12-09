@@ -226,3 +226,11 @@ def seed_demo_data(conn) -> int:
             create_booking(conn, pid, name, item, date, time, notes=notes)
             added += 1
     return added
+
+
+def reset_demo_data(conn) -> int:
+    """Wipe all bookings and conversation history, then add the demo bookings."""
+    with conn:
+        conn.execute("DELETE FROM bookings")
+        conn.execute("DELETE FROM messages")
+    return seed_demo_data(conn)

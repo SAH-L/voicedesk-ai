@@ -294,3 +294,46 @@ class TTS:
     @property
     def is_loaded(self) -> bool:
         return self._model is not None
+
+
+class SayTTS(TTS):
+    """macOS `say` as a fast fallback engine (TTS_ENGINE=say).
+
+    Same interface as TTS, so the pipeline does not care which one it has.
+    Nothing is cached: `say` is fast and the cache is for XTTS.
+    """
+
+    def load(self) -> None:
+        self._sample_rate = 22050
+        self._model = True        # nothing to load; marks the engine ready
+        logger.info("TTS engine: macOS say")
+
+    def synthesize(self, text, language=None, use_cache=True):
+        import subprocess
+        import tempfile
+        from scipy.io import wavfile
+
+        if not text or not text.strip():
+            return np.array([], dtype=np.float32), self._sample_rate, 0.0
+        t0 = time.time()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = os.path.join(tmp, "say.wav")
+                cmd = ["say", "-o", out, "--file-format=WAVE",
+                       f"--data-format=LEI16@{self._sample_rate}", "-f", "-"]
+                if cfg.tts.say_voice:
+                    cmd[1:1] = ["-v", cfg.tts.say_voice]
+                subprocess.run(cmd, input=text.encode(), check=True, timeout=20)
+                sr, data = wavfile.read(out)
+        except Exception as e:
+            logger.error(f"say synthesis failed for {text[:60]!r}: {e}")
+            return np.array([], dtype=np.float32), self._sample_rate, time.time() - t0
+        audio = data.astype(np.float32) / 32768.0
+        if audio.ndim > 1:
+            audio = audio.mean(axis=1)
+        return audio, int(sr), time.time() - t0
+
+
+def make_tts() -> TTS:
+    """The TTS engine chosen by TTS_ENGINE."""
+    return SayTTS() if cfg.tts.engine == "say" else TTS()

@@ -2,8 +2,8 @@
 
 A local voice agent for small businesses: it answers questions about the business
 and takes bookings. Speech in, speech out, over a local microphone. Runs entirely on
-your computer (only the Gemini API is online). Ships with a clinic setup;
-switchable business profiles (clinic, hotel, college) are in progress.
+your computer (only the Gemini API is online). Switchable business
+profiles (clinic, hotel, college) live in `profiles/*.json`; a web UI and local API sit on top.
 
 ```
 Mic → Preprocess → VAD → STT → Joint NLU → DST → Router → [LLM] → Guardrails → TTS → Speaker
@@ -44,8 +44,11 @@ NLU model comes from the Hugging Face Hub if `models/joint_nlu/` is missing).
 | `python main.py --check` | Validate config, load all models, exit |
 | `python main.py --profile hotel` | Pick a business (`clinic` default, `hotel`, `college`); works with `--text` too |
 | `python main.py --seed-demo` | Add a few fictional demo bookings, then exit |
+| `python main.py --reset-demo` | Wipe all bookings and history, re-seed, then exit (run before presenting) |
 | `python -m app` | Local API on `127.0.0.1:8000`; also serves the web UI from `web/dist` |
 | `npm --prefix web install && npm --prefix web run build` | Build the web UI (dev server: `npm --prefix web run dev`) |
+
+Demo: see `docs/demo-script.md` (script, Mac setup checklist, fallbacks). On a Mac where XTTS is too slow, set `TTS_ENGINE=say` in `.env` to use the built-in voice.
 
 `--text` is the fastest way to exercise the conversation logic without a mic.
 

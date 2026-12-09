@@ -67,3 +67,12 @@ def test_messages_and_sessions(conn):
 def test_seed_demo_data_is_idempotent(conn):
     assert db.seed_demo_data(conn) > 0
     assert db.seed_demo_data(conn) == 0
+
+
+def test_reset_demo_data_clears_everything_first(conn):
+    db.create_booking(conn, "clinic", "Old Name", "Dental", "2030-01-07", "10:00")
+    db.add_message(conn, "s1", "clinic", "user", "hello")
+    db.reset_demo_data(conn)
+    assert db.find_bookings(conn, "clinic", name="Old Name") == []
+    assert db.list_sessions(conn) == []
+    assert len(db.find_bookings(conn, "hotel")) > 0

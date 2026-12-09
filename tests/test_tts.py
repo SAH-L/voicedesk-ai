@@ -58,3 +58,59 @@ def test_long_sentence_with_commas_splits_cleanly():
 def test_empty_text_yields_nothing():
     assert TTS._split_into_sentences("") == []
     assert TTS._split_into_sentences("   ") == []
+
+
+# ── macOS `say` fallback engine ─────────────────────────────
+def test_say_engine_returns_float_audio(monkeypatch):
+    import subprocess
+
+    import numpy as np
+    from scipy.io import wavfile
+
+    from core.tts import SayTTS
+
+    def fake_run(cmd, input=None, **kw):
+        out = cmd[cmd.index("-o") + 1]
+        wavfile.write(out, 22050, (np.ones(2205) * 3000).astype(np.int16))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    tts = SayTTS()
+    tts.load()
+    audio, sr, _ = tts.synthesize("Hello there.")
+    assert sr == 22050 and audio.dtype == np.float32 and len(audio) == 2205
+    assert 0 < audio.max() < 1
+
+
+def test_say_failure_returns_empty_audio(monkeypatch):
+    import subprocess
+
+    from core.tts import SayTTS
+
+    def boom(*a, **k):
+        raise FileNotFoundError("say")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    tts = SayTTS()
+    tts.load()
+    audio, _, _ = tts.synthesize("Hello")
+    assert len(audio) == 0
+
+
+def test_make_tts_follows_the_engine_setting(monkeypatch):
+    from core.tts import SayTTS, TTS, make_tts
+
+    monkeypatch.setattr("config.cfg.tts.engine", "say")
+    assert isinstance(make_tts(), SayTTS)
+    monkeypatch.setattr("config.cfg.tts.engine", "xtts")
+    assert type(make_tts()) is TTS
+
+
+def test_say_engine_is_rejected_off_macos(monkeypatch):
+    import sys
+
+    from config import cfg
+
+    monkeypatch.setattr(cfg.tts, "engine", "say")
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert any("TTS_ENGINE" in i for i in cfg.validate())
+    assert cfg.tts.engine == "xtts"

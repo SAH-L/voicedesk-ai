@@ -111,6 +111,9 @@ class STTConfig:
 class TTSConfig:
     """Coqui XTTS v2 configuration."""
 
+    # "xtts" (Coqui, best quality) or "say" (macOS built-in, fast fallback)
+    engine: str = "xtts"
+    say_voice: str = ""          # e.g. "Samantha"; empty = system default
     model: str = "tts_models/multilingual/multi-dataset/xtts_v2"
     speaker: str = "Daisy Studious"
     speaker_wav: str = "assets/reference_voice.wav"
@@ -326,6 +329,8 @@ class Config:
         )
 
         tts = TTSConfig(
+            engine=_get_env("TTS_ENGINE", "xtts").lower(),
+            say_voice=_get_env("TTS_SAY_VOICE", ""),
             model=_get_env("TTS_MODEL", "tts_models/multilingual/multi-dataset/xtts_v2"),
             speaker=_get_env("TTS_SPEAKER", "Daisy Studious"),
             speaker_wav=_get_env("TTS_SPEAKER_WAV", "assets/reference_voice.wav"),
@@ -421,6 +426,12 @@ class Config:
                 "GEMINI_API_KEY is not set — open-ended questions will fall back to a "
                 "canned reply instead of the LLM"
             )
+        if self.tts.engine not in ("xtts", "say"):
+            issues.append(f"Unknown TTS_ENGINE '{self.tts.engine}' — using xtts")
+            self.tts.engine = "xtts"
+        elif self.tts.engine == "say" and sys.platform != "darwin":
+            issues.append("TTS_ENGINE=say only works on macOS — using xtts")
+            self.tts.engine = "xtts"
         if self.device not in ("cpu", "mps", "cuda"):
             issues.append(f"Unknown device '{self.device}', falling back to cpu")
             self.device = "cpu"

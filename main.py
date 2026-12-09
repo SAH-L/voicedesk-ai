@@ -5,6 +5,7 @@ AI Voice Receptionist — entry point.
     python main.py --check    validate config and load models, then exit
     python main.py --text     text-only REPL (no microphone or speakers)
     python main.py --seed-demo  add fictional demo bookings, then exit
+    python main.py --reset-demo wipe bookings + history, re-seed, then exit
     add --profile <id> to pick a business (default: clinic)
 """
 
@@ -114,6 +115,11 @@ def main() -> int:
         from storage import db
 
         print(f"Added {db.seed_demo_data(db.connect())} demo bookings.")
+        return 0
+    if "--reset-demo" in args:
+        from storage import db
+
+        print(f"Cleared all bookings and history; added {db.reset_demo_data(db.connect())} demo bookings.")
         return 0
     if "--check" in args:
         return run_check(cfg)

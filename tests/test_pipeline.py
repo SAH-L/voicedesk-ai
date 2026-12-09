@@ -16,8 +16,9 @@ def pipeline(monkeypatch):
     """A VoicePipeline with every I/O and model boundary stubbed."""
     import core.pipeline as pipeline_mod
 
-    for name in ("AudioInput", "AudioOutput", "AudioPreprocessor", "VAD", "STT", "TTS"):
+    for name in ("AudioInput", "AudioOutput", "AudioPreprocessor", "VAD", "STT"):
         monkeypatch.setattr(pipeline_mod, name, MagicMock)
+    monkeypatch.setattr(pipeline_mod, "make_tts", MagicMock)
 
     p = pipeline_mod.VoicePipeline()
     p.audio_in, p.audio_out = MagicMock(), MagicMock()

@@ -30,7 +30,7 @@ from core.audio_output import AudioOutput
 from core.audio_preprocessor import AudioPreprocessor
 from storage import db as storage
 from core.stt import STT
-from core.tts import TTS
+from core.tts import make_tts
 from core.vad import VAD
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ class VoicePipeline:
         self.preprocessor = AudioPreprocessor()
         self.vad = VAD()
         self.stt = STT()
-        self.tts = TTS()
+        self.tts = make_tts()
         self.joint_nlu = None
         self.agent = None                # set by load_models(), or by the API server
         self.turn_lock = threading.RLock()   # the server shares this with text chat
