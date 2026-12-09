@@ -28,12 +28,7 @@ from config import cfg
 from core.audio_input import AudioInput
 from core.audio_output import AudioOutput
 from core.audio_preprocessor import AudioPreprocessor
-from core.guardrails import apply_guardrails
-from core.llm import LLM
-from core.nlu.dst import DialogueStateTracker
-from core.nlu.logger import nlu_logger
-from core.response_templates import get_greeting
-from core.router import route
+from core.agent import Agent
 from core.stt import STT
 from core.tts import TTS
 from core.vad import VAD
@@ -54,13 +49,11 @@ class VoicePipeline:
         self.vad = VAD()
         self.stt = STT()
         self.tts = TTS()
-        self.llm = LLM()
-        self.dst = DialogueStateTracker()
         self.joint_nlu = None
+        self.agent: Optional[Agent] = None
 
         self._running = False
         self._turn_count = 0
-        self._last_response = ""
         self._consecutive_errors = 0
 
         # Barge-in coordination
@@ -82,6 +75,7 @@ class VoicePipeline:
 
         self.joint_nlu = JointNLU()
         self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
+        self.agent = Agent(self.joint_nlu)
 
         logger.info(f"All models loaded in {time.time() - t0:.1f}s")
 
@@ -94,8 +88,7 @@ class VoicePipeline:
         print("\n🎙️  Voice Receptionist — Ready")
         print("   Speak into your microphone. Press Ctrl+C to stop.\n")
 
-        greeting = get_greeting()
-        self._last_response = greeting
+        greeting = self.agent.greet()
         self.audio_in.start()
         self._speak(greeting)
 
@@ -143,73 +136,18 @@ class VoicePipeline:
 
         print(f'\n  👤 You: "{text}" ({stt_elapsed:.2f}s)')
 
-        # 3. NLU + state
-        nlu_result = self.dst.process_turn(
-            text,
-            system_context=self._last_response,
-            joint_nlu_engine=self.joint_nlu,
-        )
+        # 3. Think (NLU → DST → router → LLM → guardrails)
+        result = self.agent.handle_turn(text)
+        d = result.debug
+        print(f"  🔀 {d.get('route')}: {d.get('intent')} (state={d.get('state')})")
+        if d.get("error"):
+            logger.warning(f"Turn {self._turn_count} degraded: {d['error']}")
+        if result.filler:
+            self._speak(result.filler)
 
-        # 4. Route
-        routing = route(nlu_result, last_response=self._last_response)
-        print(f"  🔀 {routing.path.value}: {nlu_result['intent']} "
-              f"(state={nlu_result['state']})")
-
-        # 5. Respond
-        if routing.needs_llm:
-            if routing.filler:
-                self._speak_async(routing.filler)
-            llm_result = self.llm.generate(
-                text,
-                context={
-                    "slots": nlu_result["slots"],
-                    "active_intent": nlu_result.get("_active_intent"),
-                },
-            )
-            response = llm_result.text
-            if not llm_result.ok:
-                logger.warning(f"LLM degraded on turn {self._turn_count}: {llm_result.error}")
-            print(f'  🤖 LLM ({llm_result.elapsed:.2f}s): "{response[:80]}"')
-        else:
-            response = routing.response
-
-        # 6. Commit the action exactly once
-        if routing.execute_action:
-            self.dst.mark_action_complete(routing.execute_action)
-
-        # 7. Track what we asked for, so the next turn can resolve a bare answer
-        if routing.path.value == "clarify":
-            next_slot = routing.metadata.get("missing_slot")
-            if next_slot:
-                self.dst.set_expectation(next_slot, response)
-
-        # 8. Guardrails
-        guard = apply_guardrails(response, nlu_result["slots"])
-        for w in guard.warnings:
-            print(f"  ⚠️  {w}")
-        final_response = guard.text
-        self._last_response = final_response
-
-        # 9. Log the turn (redacted)
-        nlu_logger.log_turn({
-            **nlu_result,
-            "text": text,
-            "route": routing.path.value,
-            "response": final_response,
-            "latency_s": round(time.time() - t0, 3),
-        })
-
-        # 10. Speak
-        print(f'  🔊 AI: "{final_response}" (total: {time.time() - t0:.2f}s)')
-        self._speak_with_barge_in(final_response)
-
-        if routing.end_conversation:
-            # Start a clean call rather than leaving the previous caller's
-            # intent and slots in place for whoever speaks next.
-            logger.info("Conversation ended — resetting for the next call")
-            self.dst.reset()
-            self.llm.clear_history()
-            self._last_response = ""
+        # 4. Speak
+        print(f'  🔊 AI: "{result.text}" (total: {time.time() - t0:.2f}s)')
+        self._speak_with_barge_in(result.text)
 
     # ── speech output ───────────────────────────────────────
     def _speak(self, text: str) -> None:

@@ -8,6 +8,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
+from core.agent import TurnResult
+
 
 @pytest.fixture
 def pipeline(monkeypatch):
@@ -16,13 +18,15 @@ def pipeline(monkeypatch):
 
     for name in ("AudioInput", "AudioOutput", "AudioPreprocessor", "VAD", "STT", "TTS"):
         monkeypatch.setattr(pipeline_mod, name, MagicMock)
-    monkeypatch.setattr(pipeline_mod, "LLM", MagicMock)
 
     p = pipeline_mod.VoicePipeline()
     p.audio_in, p.audio_out = MagicMock(), MagicMock()
     p.preprocessor, p.vad = MagicMock(), MagicMock()
-    p.stt, p.tts, p.llm = MagicMock(), MagicMock(), MagicMock()
-    p.dst = MagicMock()
+    p.stt, p.tts = MagicMock(), MagicMock()
+    p.agent = MagicMock()
+    p.agent.handle_turn.return_value = TurnResult(
+        text="Sure.", debug={"route": "clarify", "intent": "book_appointment",
+                             "state": "collecting"})
 
     p.audio_in.read_chunk.return_value = np.zeros(480, dtype=np.float32)
     p.preprocessor.process_chunk.return_value = np.zeros(480, dtype=np.float32)
@@ -75,53 +79,36 @@ def test_repeated_failures_stop_the_loop(pipeline):
     assert pipeline._process_one_turn.call_count == 5
 
 
-def test_llm_failure_still_speaks_something(pipeline, monkeypatch):
+def test_reply_is_spoken(pipeline, monkeypatch):
     import core.pipeline as pipeline_mod
-    from core.llm import LLMResponse
 
-    pipeline.dst.process_turn.return_value = _nlu(
-        intent="out_of_domain", _active_intent="out_of_domain", missing_slots=[]
-    )
-    pipeline.llm.generate.return_value = LLMResponse(
-        "Sorry, I'm having trouble.", 0.2, ok=False, error="503"
-    )
     spoken = []
     monkeypatch.setattr(pipeline_mod.VoicePipeline, "_speak_with_barge_in",
                         lambda self, t: spoken.append(t))
-
     pipeline._process_one_turn()
 
-    assert spoken and spoken[0]
+    pipeline.agent.handle_turn.assert_called_once_with("book an appointment")
+    assert spoken == ["Sure."]
 
 
-# ── action commit ───────────────────────────────────────────
-def test_action_is_committed_exactly_once(pipeline, monkeypatch):
+def test_filler_is_spoken_before_the_reply(pipeline, monkeypatch):
     import core.pipeline as pipeline_mod
 
-    pipeline.dst.process_turn.return_value = _nlu(state="executing", missing_slots=[])
-    monkeypatch.setattr(pipeline_mod.VoicePipeline, "_speak_with_barge_in", lambda self, t: None)
-
+    pipeline.agent.handle_turn.return_value = TurnResult(
+        text="Answer.", filler="One moment.", debug={})
+    order = []
+    pipeline._speak = lambda t: order.append(t)
+    monkeypatch.setattr(pipeline_mod.VoicePipeline, "_speak_with_barge_in",
+                        lambda self, t: order.append(t))
     pipeline._process_one_turn()
 
-    pipeline.dst.mark_action_complete.assert_called_once_with("book_appointment")
-
-
-def test_clarify_sets_the_expected_slot(pipeline, monkeypatch):
-    import core.pipeline as pipeline_mod
-
-    pipeline.dst.process_turn.return_value = _nlu(missing_slots=["date"])
-    monkeypatch.setattr(pipeline_mod.VoicePipeline, "_speak_with_barge_in", lambda self, t: None)
-
-    pipeline._process_one_turn()
-
-    assert pipeline.dst.set_expectation.called
-    assert pipeline.dst.set_expectation.call_args[0][0] == "date"
+    assert order == ["One moment.", "Answer."]
 
 
 def test_empty_transcript_is_skipped(pipeline):
     pipeline.stt.transcribe.return_value = ("", 0.1)
     pipeline._process_one_turn()
-    pipeline.dst.process_turn.assert_not_called()
+    pipeline.agent.handle_turn.assert_not_called()
 
 
 # ── barge-in wiring ─────────────────────────────────────────
@@ -202,23 +189,6 @@ def test_speak_mutes_before_synthesising(pipeline):
     )[1]
     pipeline._speak("Hello")
     assert order[:2] == ["mute", "synthesize"]
-
-
-def test_end_of_conversation_resets_state_for_the_next_caller(pipeline, monkeypatch):
-    """The flag was logged and otherwise ignored, so the next caller inherited
-    the previous caller's intent and slots."""
-    import core.pipeline as pipeline_mod
-
-    pipeline.dst.process_turn.return_value = _nlu(
-        intent="goodbye", _active_intent="goodbye", state="done", missing_slots=[]
-    )
-    monkeypatch.setattr(pipeline_mod.VoicePipeline, "_speak_with_barge_in", lambda self, t: None)
-
-    pipeline._process_one_turn()
-
-    assert pipeline.dst.reset.called
-    assert pipeline.llm.clear_history.called
-    assert pipeline._last_response == ""
 
 
 def test_monitor_drains_the_whole_backlog_each_pass(pipeline):

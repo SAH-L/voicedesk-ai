@@ -23,12 +23,8 @@ def _banner(cfg) -> None:
 
 
 def run_text_mode(cfg) -> int:
-    """Text REPL — exercises NLU → DST → Router → LLM → Guardrails, no audio."""
-    from core.guardrails import apply_guardrails
-    from core.llm import LLM
-    from core.nlu.dst import DialogueStateTracker
-    from core.router import route
-
+    """Text REPL — the same Agent the voice pipeline uses, no audio."""
+    from core.agent import Agent
     from core.nlu.joint_nlu import JointNLU, JointNLUError
 
     joint = JointNLU()
@@ -38,8 +34,7 @@ def run_text_mode(cfg) -> int:
         print(f"  ❌ {e}")
         return 1
 
-    dst, llm = DialogueStateTracker(), LLM()
-    last = ""
+    agent = Agent(joint)
     print("\n💬 Text mode — type 'quit' to exit, 'reset' to start a new call.\n")
 
     while True:
@@ -53,37 +48,18 @@ def run_text_mode(cfg) -> int:
         if text.lower() in ("quit", "exit", "q"):
             return 0
         if text.lower() == "reset":
-            dst.reset()
-            llm.clear_history()
-            last = ""
+            agent.reset()
             print("  [call reset]\n")
             continue
 
-        try:
-            nlu = dst.process_turn(text, system_context=last, joint_nlu_engine=joint)
-            routing = route(nlu, last_response=last)
-            if routing.needs_llm:
-                result = llm.generate(
-                    text,
-                    context={"slots": nlu["slots"], "active_intent": nlu.get("_active_intent")},
-                )
-                response = result.text
-            else:
-                response = routing.response
-            if routing.execute_action:
-                dst.mark_action_complete(routing.execute_action)
-            if routing.path.value == "clarify" and routing.metadata.get("missing_slot"):
-                dst.set_expectation(routing.metadata["missing_slot"], response)
-
-            guard = apply_guardrails(response, nlu["slots"])
-            last = guard.text
-            print(
-                f"  [{nlu['intent']}/{nlu['_active_intent']} state={nlu['state']} "
-                f"path={routing.path.value} missing={nlu['missing_slots']}]"
-            )
-            print(f"AI : {last}\n")
-        except Exception as e:
-            print(f"  ⚠️  Turn failed: {type(e).__name__}: {e}\n")
+        result = agent.handle_turn(text)
+        d = result.debug
+        if d.get("error"):
+            print(f"  ⚠️  {d['error']}")
+        else:
+            print(f"  [{d['intent']} state={d['state']} route={d['route']} "
+                  f"missing={d['missing_slots']}]")
+        print(f"AI : {result.text}\n")
 
 
 def run_check(cfg) -> int:
