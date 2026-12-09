@@ -51,3 +51,4 @@ Thumbs.db
 # ── Misc ─────────────────────────────────────────────────────
 download.png
 random.txt
+data/*.db

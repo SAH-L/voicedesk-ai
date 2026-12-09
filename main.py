@@ -4,6 +4,7 @@ AI Voice Receptionist — entry point.
     python main.py            run the voice loop
     python main.py --check    validate config and load models, then exit
     python main.py --text     text-only REPL (no microphone or speakers)
+    python main.py --seed-demo  add fictional demo bookings, then exit
     add --profile <id> to pick a business (default: clinic)
 """
 
@@ -35,7 +36,9 @@ def run_text_mode(cfg) -> int:
         print(f"  ❌ {e}")
         return 1
 
-    agent = Agent(joint)
+    from storage import db
+
+    agent = Agent(joint, db=db.connect())
     print("\n💬 Text mode — type 'quit' to exit, 'reset' to start a new call.\n")
 
     while True:
@@ -105,6 +108,11 @@ def main() -> int:
     print("=" * 62)
     _banner(cfg)
 
+    if "--seed-demo" in args:
+        from storage import db
+
+        print(f"Added {db.seed_demo_data(db.connect())} demo bookings.")
+        return 0
     if "--check" in args:
         return run_check(cfg)
     if "--text" in args:

@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Optional
 
+from core.actions import run_action
 from core.guardrails import apply_guardrails
 from core.llm import LLM
 from core.nlu.dst import DialogueStateTracker
 from core.nlu.logger import nlu_logger
 from core.response_templates import get_greeting
 from core.router import route
+from storage import db as storage
 
 logger = logging.getLogger(__name__)
 
@@ -34,15 +37,21 @@ class TurnResult:
 
 
 class Agent:
-    def __init__(self, joint_nlu, llm: Optional[LLM] = None) -> None:
+    def __init__(self, joint_nlu, llm: Optional[LLM] = None, db=None) -> None:
+        from core.profile import active
+
         self.joint_nlu = joint_nlu
         self.llm = llm if llm is not None else LLM()
+        self.db = db if db is not None else storage.connect(":memory:")
+        self.profile_id = active().id
         self.dst = DialogueStateTracker()
+        self.session_id = uuid.uuid4().hex
         self._last_response = ""
 
     def greet(self) -> str:
         greeting = get_greeting()
         self._last_response = greeting
+        self._log("agent", greeting)
         return greeting
 
     def reset(self) -> None:
@@ -50,18 +59,27 @@ class Agent:
         self.dst.reset()
         self.llm.clear_history()
         self._last_response = ""
+        self.session_id = uuid.uuid4().hex
+
+    def _log(self, role: str, text: str, debug: Optional[dict] = None) -> None:
+        try:
+            storage.add_message(self.db, self.session_id, self.profile_id, role, text, debug)
+        except Exception as e:  # noqa: BLE001 - history must never break a turn
+            logger.warning("Could not save message: %s", e)
 
     def handle_turn(self, text: str) -> TurnResult:
         t0 = time.time()
+        self._log("user", text)
         try:
             result = self._handle(text, t0)
         except Exception as e:  # noqa: BLE001 - one bad turn must not end the call
             logger.exception("Turn failed: %s", e)
-            return TurnResult(
+            result = TurnResult(
                 text=FALLBACK_TEXT,
                 debug={"error": f"{type(e).__name__}: {e}",
                        "timings_ms": {"total": _ms(t0)}},
             )
+        self._log("agent", result.text, result.debug)
         if result.end_conversation:
             logger.info("Conversation ended — resetting for the next call")
             self.reset()
@@ -93,8 +111,14 @@ class Agent:
         else:
             response = routing.response
 
-        # Commit the action exactly once
+        # Commit the action exactly once. The reply is built from the real
+        # database result, so "booked" is only said when the write succeeded.
+        booking_ref = None
         if routing.execute_action:
+            outcome = run_action(self.db, self.profile_id, routing.execute_action,
+                                 nlu["slots"])
+            response, booking_ref = outcome.text, outcome.booking_ref
+            error = outcome.error or error
             self.dst.mark_action_complete(routing.execute_action)
 
         # Remember what we asked for, so a bare answer can be resolved next turn
@@ -127,6 +151,8 @@ class Agent:
             "error": error,
             "timings_ms": {"nlu": nlu_ms, "llm": llm_ms, "total": total_ms},
         }
+        if booking_ref:
+            debug["booking_ref"] = booking_ref
         if guard.warnings:
             debug["guardrail_warnings"] = list(guard.warnings)
         return TurnResult(

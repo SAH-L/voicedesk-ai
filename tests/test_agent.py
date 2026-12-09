@@ -90,3 +90,83 @@ def test_llm_route_uses_llm_text(agent):
     r = a.handle_turn("what's the weather like")
     assert r.debug["route"] in ("llm", "rag_llm")
     assert "Fake LLM answer." in r.text
+
+
+# ── storage ─────────────────────────────────────────────────
+def _book(a, engine, name="John Smith"):
+    engine.queue("book_appointment", slots={
+        "service_type": slot("Cardiology"), "date": slot(_weekday_date()),
+        "time": slot("15:00"), "patient_name": slot(name),
+    })
+    a.handle_turn("book cardiology")
+    engine.queue("confirmation")
+    return a.handle_turn("yes")
+
+
+def test_confirmed_booking_writes_one_row_with_ref(agent):
+    from storage import db
+
+    a, engine = agent
+    r = _book(a, engine)
+    rows = db.find_bookings(a.db, a.profile_id)
+    assert len(rows) == 1 and rows[0]["item"] == "Cardiology"
+    assert r.debug["booking_ref"] == rows[0]["ref"]
+    assert " ".join(rows[0]["ref"].replace("-", "")) in r.text   # "R 4 8 2 1"
+
+
+def test_unconfirmed_booking_writes_nothing(agent):
+    from storage import db
+
+    a, engine = agent
+    engine.queue("book_appointment", slots={
+        "service_type": slot("Cardiology"), "date": slot(_weekday_date()),
+        "time": slot("15:00"), "patient_name": slot("John Smith"),
+    })
+    a.handle_turn("book cardiology")
+    assert db.find_bookings(a.db, a.profile_id) == []
+
+
+def test_failed_db_write_does_not_say_booked(agent):
+    a, engine = agent
+    a.db.execute("DROP TABLE bookings")
+    r = _book(a, engine)
+    assert "couldn't save" in r.text
+    assert "booked" not in r.text.lower() and "done" not in r.text.lower()
+    assert r.debug["error"]
+
+
+def test_cancel_and_lookup(agent):
+    from storage import db
+
+    a, engine = agent
+    _book(a, engine)
+    a.reset()
+
+    engine.queue("check_my_appointments", slots={"patient_name": slot("john smith")})
+    r = a.handle_turn("what appointments do I have")
+    assert "Cardiology" in r.text
+
+    a.reset()
+    engine.queue("cancel_appointment", slots={"patient_name": slot("John Smith")})
+    a.handle_turn("cancel my appointment")
+    engine.queue("confirmation")
+    r = a.handle_turn("yes")
+    assert "cancelled" in r.text
+    assert db.find_bookings(a.db, a.profile_id, status="cancelled")
+
+    a.reset()
+    engine.queue("cancel_appointment", slots={"patient_name": slot("Nobody Here")})
+    a.handle_turn("cancel")
+    engine.queue("confirmation")
+    assert "couldn't find" in a.handle_turn("yes").text
+
+
+def test_turns_are_saved_as_messages(agent):
+    from storage import db
+
+    a, engine = agent
+    engine.queue("greeting")
+    a.handle_turn("hello")
+    msgs = db.get_messages(a.db, a.session_id)
+    assert [m["role"] for m in msgs] == ["user", "agent"]
+    assert msgs[1]["debug"]["route"]

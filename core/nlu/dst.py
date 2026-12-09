@@ -46,16 +46,17 @@ class State(str, Enum):
 
 
 # Required slots per task intent.
+# Changes also need the name, to find the booking being changed.
 REQUIRED_SLOTS: dict[str, list[str]] = {
     "book_appointment": ["service_type", "date", "time", "patient_name"],
     "cancel_appointment": ["patient_name"],
-    "reschedule_appointment": ["date", "time"],
+    "reschedule_appointment": ["date", "time", "patient_name"],
     "check_appointment_status": ["patient_name"],
     "check_my_appointments": ["patient_name"],
-    "change_date": ["date"],
-    "change_time": ["time"],
-    "change_doctor": ["doctor_name"],
-    "change_service": ["service_type"],
+    "change_date": ["date", "patient_name"],
+    "change_time": ["time", "patient_name"],
+    "change_doctor": ["doctor_name", "patient_name"],
+    "change_service": ["service_type", "patient_name"],
     "register_new_patient": ["patient_name", "phone"],
     "update_contact_info": ["patient_name", "phone"],
     "verify_patient_identity": ["patient_name"],

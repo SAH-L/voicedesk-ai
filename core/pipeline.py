@@ -29,6 +29,7 @@ from core.audio_input import AudioInput
 from core.audio_output import AudioOutput
 from core.audio_preprocessor import AudioPreprocessor
 from core.agent import Agent
+from storage import db as storage
 from core.stt import STT
 from core.tts import TTS
 from core.vad import VAD
@@ -75,7 +76,7 @@ class VoicePipeline:
 
         self.joint_nlu = JointNLU()
         self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
-        self.agent = Agent(self.joint_nlu)
+        self.agent = Agent(self.joint_nlu, db=storage.connect())
 
         logger.info(f"All models loaded in {time.time() - t0:.1f}s")
 

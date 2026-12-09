@@ -247,24 +247,48 @@ def get_confirmation_prompt(intent: str, slots: dict) -> str:
 
 
 # ── Action responses (spoken AFTER the caller confirms) ─────
-def get_action_response(intent: str, slots: dict) -> str:
-    """Confirmation of a completed action."""
+def say_ref(ref) -> str:
+    """R-4821 -> 'R 4 8 2 1' so it is read out digit by digit."""
+    return " ".join(str(ref or "").replace("-", ""))
+
+
+def _describe_booking(b: dict) -> str:
+    item = b.get("item") or "an appointment"
+    return f"{item} {say_date_phrase(b.get('date'))} at {say_time(b.get('time'))}"
+
+
+def get_action_response(intent: str, slots: dict, result: dict | None = None) -> str:
+    """Confirmation of a completed action.
+
+    `result` carries what the database said: {"booking": {...}} for a saved or
+    changed booking, {"bookings": [...]} for a lookup, {"not_found": True}
+    when there was nothing to act on.
+    """
+    result = result or {}
     date_s, time_s = say_date(slots.get("date")), say_time(slots.get("time"))
     suffix = _name_suffix(slots)
+    who = slots.get("patient_name") or "you"
+
+    if result.get("not_found"):
+        return f"I couldn't find an active appointment for {who}. Anything else I can help with?"
 
     if intent == "book_appointment":
+        ref = result.get("booking", {}).get("ref")
+        ref_s = f" Your reference is {say_ref(ref)}." if ref else ""
         return (
-            f"Done. You're booked for {date_s} at {time_s}{suffix}. "
+            f"Done. You're booked for {date_s} at {time_s}{suffix}.{ref_s} "
             "Is there anything else I can help with?"
         )
     if intent == "cancel_appointment":
         return f"That's cancelled{suffix}. Would you like to book a different time?"
     if intent in ("reschedule", "reschedule_appointment"):
         return f"All set — your appointment is now {date_s} at {time_s}. Anything else?"
-    if intent in ("check_status", "check_appointment_status"):
-        return f"Let me pull up that appointment{suffix}. One moment please."
-    if intent == "check_my_appointments":
-        return f"Let me look up your appointments{suffix}. One moment please."
+    if intent in ("check_status", "check_appointment_status", "check_my_appointments"):
+        found = [b for b in result.get("bookings", []) if b.get("status") == "active"]
+        if not found:
+            return f"I don't see any appointments for {who}. Anything else I can help with?"
+        listed = " and ".join(_describe_booking(b) for b in found[:3])
+        return f"You have {listed}. Anything else I can help with?"
     if intent == "change_date":
         return f"Updated — your appointment is now on {date_s}. Anything else?"
     if intent == "change_time":
@@ -279,14 +303,18 @@ def get_action_response(intent: str, slots: dict) -> str:
             f"Updated — your appointment is now for "
             f"{slots.get('service_type', 'the new service')}. Anything else?"
         )
+    # No system of record behind these: do not claim anything happened.
     if intent == "register_new_patient":
-        return f"Welcome{suffix}! You're registered. Is there anything else you need?"
+        return f"I've noted your details{suffix}; the front desk will confirm your registration."
     if intent == "update_contact_info":
-        return f"Your contact details are updated{suffix}. Anything else?"
+        return f"I've noted the new number{suffix}; the front desk will confirm the update."
     if intent == "verify_patient_identity":
-        return f"Thank you{suffix}. Your identity is verified."
+        return f"Thank you{suffix}. The front desk will verify your details."
     if intent == "doctor_availability":
-        return "Let me check who's available. One moment please."
+        return (
+            "I can't see the doctors' schedules from here, but I can book you a "
+            "slot or the front desk can confirm availability."
+        )
     if intent == "greeting":
         return get_greeting()
     if intent == "goodbye":
