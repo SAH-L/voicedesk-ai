@@ -1,0 +1,147 @@
+{
+  "id": "college",
+  "name": "Greenfield Institute of Technology",
+  "mode": "llm",
+  "agent_name": "Anika",
+  "role": "admissions assistant",
+  "description": "An engineering and management college in Pune.",
+  "address": "12 Knowledge Park, Hinjewadi, Pune 411057",
+  "phone": "020 5550 0123",
+  "hours": {
+    "open": 9,
+    "close": 17,
+    "days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat"
+    ]
+  },
+  "max_days_ahead": 90,
+  "greetings": [
+    "Hello! Welcome to {name}. This is {agent_name}. How can I help you today?",
+    "Hi! You've reached the admissions office at {name}. How can I help?"
+  ],
+  "goodbyes": [
+    "Thank you for calling {name}. All the best!",
+    "Goodbye! Hope to see you on campus."
+  ],
+  "help": [
+    "I can answer questions about courses, fees and admissions, and book a campus tour or counselling session. What would you like to know?"
+  ],
+  "facts": [
+    "Admissions for the next academic year open on 1 March and close on 30 June.",
+    "Hostel accommodation is available for boys and girls on campus.",
+    "Scholarships are available for students with strong entrance scores.",
+    "The placement rate last year was 85 percent.",
+    "The campus is open for tours Monday to Saturday."
+  ],
+  "faqs": [
+    {
+      "q": "When do admissions open?",
+      "a": "Admissions open on 1 March and close on 30 June."
+    },
+    {
+      "q": "Is hostel accommodation available?",
+      "a": "Yes, we have separate hostels for boys and girls on campus."
+    },
+    {
+      "q": "Are scholarships available?",
+      "a": "Yes, scholarships are available for students with strong entrance scores."
+    },
+    {
+      "q": "What are the placements like?",
+      "a": "Last year's placement rate was 85 percent."
+    },
+    {
+      "q": "What are the fees for B.Tech?",
+      "a": "B.Tech fees are 1,50,000 rupees per year for CSE and ECE."
+    },
+    {
+      "q": "What are the MBA fees?",
+      "a": "The MBA fee is 2,00,000 rupees per year."
+    },
+    {
+      "q": "How can I visit the campus?",
+      "a": "You can book a campus tour with me, Monday to Saturday between 9 AM and 5 PM."
+    },
+    {
+      "q": "What are the eligibility criteria for B.Tech?",
+      "a": "You need at least 60 percent in 12th grade with physics and maths, and a valid entrance score."
+    }
+  ],
+  "catalog": [
+    {
+      "type": "course",
+      "id": "CRS_001",
+      "name": "B.Tech Computer Science",
+      "details": "1,50,000 rupees per year, 120 seats",
+      "aliases": [
+        "btech cse",
+        "b tech cse",
+        "computer science",
+        "cse"
+      ]
+    },
+    {
+      "type": "course",
+      "id": "CRS_002",
+      "name": "B.Tech Electronics",
+      "details": "1,50,000 rupees per year, 60 seats",
+      "aliases": [
+        "btech ece",
+        "b tech ece",
+        "electronics",
+        "ece"
+      ]
+    },
+    {
+      "type": "course",
+      "id": "CRS_003",
+      "name": "MBA",
+      "details": "2,00,000 rupees per year, 60 seats",
+      "aliases": [
+        "master of business administration",
+        "management"
+      ]
+    },
+    {
+      "type": "visit",
+      "id": "VIS_001",
+      "name": "Campus tour",
+      "details": "45 minutes, guided",
+      "aliases": [
+        "tour",
+        "campus visit",
+        "visit",
+        "campus"
+      ]
+    },
+    {
+      "type": "visit",
+      "id": "VIS_002",
+      "name": "Admission counselling",
+      "details": "30 minutes with an admissions counsellor",
+      "aliases": [
+        "counselling",
+        "counseling",
+        "admission counseling",
+        "admissions",
+        "counsellor"
+      ]
+    }
+  ],
+  "booking": {
+    "label": "visit",
+    "item_type": "visit",
+    "fields": [
+      "item",
+      "date",
+      "time",
+      "name",
+      "phone"
+    ]
+  }
+}

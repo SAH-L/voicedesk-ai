@@ -21,7 +21,7 @@ import logging
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from config import cfg
@@ -134,6 +134,18 @@ class LLMResponse:
     # Legacy call sites unpack `text, elapsed = llm.generate(...)`.
     def __iter__(self):
         return iter((self.text, self.elapsed))
+
+
+@dataclass
+class StepResult:
+    """One model step: spoken text and/or tool calls [(name, args), ...]."""
+
+    text: str = ""
+    calls: list = field(default_factory=list)
+    raw: Any = None            # the model's own content, to replay into history
+    ok: bool = True
+    error: Optional[str] = None
+    elapsed: float = 0.0
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -257,28 +269,7 @@ class LLM:
         contents, dynamic_prompt = self._build_contents(message, context)
         sys_prompt = system_prompt or dynamic_prompt
 
-        response = None
-        last_error: Optional[Exception] = None
-        for attempt in range(1, cfg.llm.max_retries + 1):
-            try:
-                response = self._client.models.generate_content(
-                    model=self.model_name,
-                    contents=contents,
-                    config=self._build_config(sys_prompt),
-                )
-                break
-            except Exception as e:
-                last_error = e
-                if attempt >= cfg.llm.max_retries or not _is_retryable(e):
-                    logger.error(f"LLM call failed ({type(e).__name__}): {e}")
-                    break
-                delay = cfg.llm.retry_base_delay_s * (2 ** (attempt - 1))
-                delay += random.uniform(0, delay * 0.25)  # jitter
-                logger.warning(
-                    f"LLM attempt {attempt}/{cfg.llm.max_retries} failed "
-                    f"({type(e).__name__}); retrying in {delay:.1f}s"
-                )
-                time.sleep(delay)
+        response, last_error = self._request(contents, sys_prompt)
 
         elapsed = time.time() - t0
 
@@ -314,6 +305,64 @@ class LLM:
         text = shape_for_speech(raw_text) if shape else raw_text
         logger.info(f"LLM ({elapsed:.2f}s): {message[:40]!r} -> {text[:60]!r}")
         return LLMResponse(text, elapsed, ok=True)
+
+    # ── transport ───────────────────────────────────────────
+    def _request(self, contents, sys_prompt: str, tools=None):
+        """One Gemini call with retries. Returns (response, last_error)."""
+        response = None
+        last_error: Optional[Exception] = None
+        for attempt in range(1, cfg.llm.max_retries + 1):
+            try:
+                config = self._build_config(sys_prompt)
+                if tools:
+                    from google.genai import types
+
+                    config.tools = [types.Tool(function_declarations=[
+                        types.FunctionDeclaration(**t) for t in tools])]
+                response = self._client.models.generate_content(
+                    model=self.model_name, contents=contents, config=config)
+                break
+            except Exception as e:
+                last_error = e
+                if attempt >= cfg.llm.max_retries or not _is_retryable(e):
+                    logger.error(f"LLM call failed ({type(e).__name__}): {e}")
+                    break
+                delay = cfg.llm.retry_base_delay_s * (2 ** (attempt - 1))
+                delay += random.uniform(0, delay * 0.25)  # jitter
+                logger.warning(
+                    f"LLM attempt {attempt}/{cfg.llm.max_retries} failed "
+                    f"({type(e).__name__}); retrying in {delay:.1f}s"
+                )
+                time.sleep(delay)
+        return response, last_error
+
+    def step(self, system_prompt: str, contents: list, tools: Optional[list] = None) -> "StepResult":
+        """One model step with optional function calling. Never raises.
+
+        `contents` is the whole conversation so far (dicts or SDK Content
+        objects). The result has either text or tool calls.
+        """
+        t0 = time.time()
+        if not self.is_configured:
+            return StepResult(ok=False, error="missing_api_key")
+        try:
+            self._ensure_client()
+        except Exception as e:
+            return StepResult(ok=False, error=str(e))
+        response, err = self._request(contents, system_prompt, tools)
+        if response is None:
+            return StepResult(ok=False, error=str(err) if err else "no_response",
+                              elapsed=time.time() - t0)
+        try:
+            content = response.candidates[0].content
+            parts = content.parts or []
+            text = "".join(p.text for p in parts if getattr(p, "text", None)
+                           and not getattr(p, "thought", False))
+            calls = [(p.function_call.name, dict(p.function_call.args or {}))
+                     for p in parts if getattr(p, "function_call", None)]
+        except Exception as e:  # blocked / empty candidate
+            return StepResult(ok=False, error=f"empty_response:{e}", elapsed=time.time() - t0)
+        return StepResult(text=text, calls=calls, raw=content, elapsed=time.time() - t0)
 
     # ── history ─────────────────────────────────────────────
     def _trim_history(self) -> None:

@@ -25,20 +25,23 @@ def _banner(cfg) -> None:
 
 
 def run_text_mode(cfg) -> int:
-    """Text REPL — the same Agent the voice pipeline uses, no audio."""
-    from core.agent import Agent
-    from core.nlu.joint_nlu import JointNLU, JointNLUError
-
-    joint = JointNLU()
-    try:
-        joint.load(cfg.nlu.joint_nlu_model_path)
-    except JointNLUError as e:
-        print(f"  ❌ {e}")
-        return 1
-
+    """Text REPL — the same agent the voice pipeline uses, no audio."""
+    from core.llm_agent import make_agent
+    from core.profile import active
     from storage import db
 
-    agent = Agent(joint, db=db.connect())
+    profile, joint = active(), None
+    if profile.mode == "nlu":
+        from core.nlu.joint_nlu import JointNLU, JointNLUError
+
+        joint = JointNLU()
+        try:
+            joint.load(cfg.nlu.joint_nlu_model_path)
+        except JointNLUError as e:
+            print(f"  ❌ {e}")
+            return 1
+
+    agent = make_agent(profile, db.connect(), joint_nlu=joint)
     print("\n💬 Text mode — type 'quit' to exit, 'reset' to start a new call.\n")
 
     while True:
@@ -60,9 +63,8 @@ def run_text_mode(cfg) -> int:
         d = result.debug
         if d.get("error"):
             print(f"  ⚠️  {d['error']}")
-        else:
-            print(f"  [{d['intent']} state={d['state']} route={d['route']} "
-                  f"missing={d['missing_slots']}]")
+        print(f"  [{d['intent']} state={d['state']} route={d['route']} "
+              f"missing={d['missing_slots']}]")
         print(f"AI : {result.text}\n")
 
 

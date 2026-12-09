@@ -28,7 +28,6 @@ from config import cfg
 from core.audio_input import AudioInput
 from core.audio_output import AudioOutput
 from core.audio_preprocessor import AudioPreprocessor
-from core.agent import Agent
 from storage import db as storage
 from core.stt import STT
 from core.tts import TTS
@@ -51,7 +50,7 @@ class VoicePipeline:
         self.stt = STT()
         self.tts = TTS()
         self.joint_nlu = None
-        self.agent: Optional[Agent] = None
+        self.agent = None
 
         self._running = False
         self._turn_count = 0
@@ -72,11 +71,16 @@ class VoicePipeline:
         self.tts.load()
         # LLM is lazy — it only needs the network on first use.
 
-        from core.nlu.joint_nlu import JointNLU
+        from core.llm_agent import make_agent
+        from core.profile import active
 
-        self.joint_nlu = JointNLU()
-        self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
-        self.agent = Agent(self.joint_nlu, db=storage.connect())
+        profile = active()
+        if profile.mode == "nlu":
+            from core.nlu.joint_nlu import JointNLU
+
+            self.joint_nlu = JointNLU()
+            self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
+        self.agent = make_agent(profile, storage.connect(), joint_nlu=self.joint_nlu)
 
         logger.info(f"All models loaded in {time.time() - t0:.1f}s")
 

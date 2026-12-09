@@ -1,0 +1,126 @@
+{
+  "id": "hotel",
+  "name": "Seaview Residency",
+  "mode": "llm",
+  "agent_name": "Maya",
+  "role": "front desk assistant",
+  "description": "A beachside hotel in Calangute, Goa.",
+  "address": "45 Beach Road, Calangute, Goa 403516",
+  "phone": "0832 555 0147",
+  "hours": {
+    "open": 6,
+    "close": 23,
+    "days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat",
+      "sun"
+    ]
+  },
+  "max_days_ahead": 365,
+  "greetings": [
+    "Hello! Welcome to {name}. This is {agent_name}. How can I help you today?",
+    "Hi there! You've reached {name}. How can I help?"
+  ],
+  "goodbyes": [
+    "Thank you for calling {name}. Have a lovely day!",
+    "Goodbye! We look forward to hosting you."
+  ],
+  "help": [
+    "I can tell you about our rooms and facilities, and book or cancel a room. What would you like to do?"
+  ],
+  "facts": [
+    "Check-in time is 12 noon and check-out time is 11 AM.",
+    "Breakfast is served from 7 to 10:30 AM in the Coral restaurant and is included in all room rates.",
+    "There is an outdoor swimming pool open from 7 AM to 8 PM.",
+    "Pets are not allowed.",
+    "Airport pickup from Dabolim airport can be arranged for 1,500 rupees each way.",
+    "Free parking is available for guests.",
+    "Free wifi is available in all rooms."
+  ],
+  "faqs": [
+    {
+      "q": "Is breakfast included?",
+      "a": "Yes, breakfast is included in all room rates and is served from 7 to 10:30 AM."
+    },
+    {
+      "q": "Do you have a swimming pool?",
+      "a": "Yes, our outdoor pool is open from 7 AM to 8 PM."
+    },
+    {
+      "q": "Are pets allowed?",
+      "a": "Sorry, pets are not allowed at Seaview Residency."
+    },
+    {
+      "q": "Do you offer airport pickup?",
+      "a": "Yes, we can arrange pickup from Dabolim airport for 1,500 rupees each way."
+    },
+    {
+      "q": "What is your cancellation policy?",
+      "a": "Bookings can be cancelled free of charge up to 48 hours before check-in."
+    },
+    {
+      "q": "What are the check-in and check-out times?",
+      "a": "Check-in is at 12 noon and check-out is at 11 AM."
+    },
+    {
+      "q": "Is parking available?",
+      "a": "Yes, free parking is available for guests."
+    },
+    {
+      "q": "Do you have wifi?",
+      "a": "Yes, free wifi is available in all rooms."
+    }
+  ],
+  "catalog": [
+    {
+      "type": "room",
+      "id": "RM_001",
+      "name": "Standard",
+      "details": "4,000 rupees per night, sleeps 2",
+      "aliases": [
+        "standard room",
+        "basic",
+        "regular",
+        "standard"
+      ]
+    },
+    {
+      "type": "room",
+      "id": "RM_002",
+      "name": "Deluxe",
+      "details": "6,000 rupees per night, sea-facing balcony, sleeps 3",
+      "aliases": [
+        "deluxe room",
+        "sea view",
+        "sea facing"
+      ]
+    },
+    {
+      "type": "room",
+      "id": "RM_003",
+      "name": "Suite",
+      "details": "10,000 rupees per night, separate living area, sleeps 4",
+      "aliases": [
+        "suite room",
+        "family suite",
+        "luxury"
+      ]
+    }
+  ],
+  "booking": {
+    "label": "room booking",
+    "item_type": "room",
+    "fields": [
+      "item",
+      "date",
+      "nights",
+      "guests",
+      "name",
+      "phone"
+    ]
+  }
+}
