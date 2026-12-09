@@ -44,7 +44,8 @@ NLU model comes from the Hugging Face Hub if `models/joint_nlu/` is missing).
 | `python main.py --check` | Validate config, load all models, exit |
 | `python main.py --profile hotel` | Pick a business (`clinic` default, `hotel`, `college`); works with `--text` too |
 | `python main.py --seed-demo` | Add a few fictional demo bookings, then exit |
-| `python -m app` | Local API on `127.0.0.1:8000` (chat, voice, profiles, bookings, history) |
+| `python -m app` | Local API on `127.0.0.1:8000`; also serves the web UI from `web/dist` |
+| `npm --prefix web install && npm --prefix web run build` | Build the web UI (dev server: `npm --prefix web run dev`) |
 
 `--text` is the fastest way to exercise the conversation logic without a mic.
 
