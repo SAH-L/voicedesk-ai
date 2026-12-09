@@ -153,3 +153,20 @@ def test_switching_profile_restarts_voice(client):
     assert r.json()["active"] == "college"
     assert client.get("/api/voice/status").json()["running"] is True
     client.post("/api/voice/stop")
+
+
+def test_server_starts_without_the_nlu_model(tmp_path, monkeypatch):
+    """With no NLU model the clinic can't run; the server must still start."""
+    profiles = tmp_path / "profiles"
+    shutil.copytree(profile_mod.PROFILES_DIR, profiles)
+    monkeypatch.setattr(profile_mod, "PROFILES_DIR", profiles)
+
+    def no_model():
+        raise RuntimeError("model not downloaded")
+
+    state = AppState(db_path=tmp_path / "t.db", joint_loader=no_model)
+    state.start()
+    try:
+        assert state.profile.mode == "llm" and state.joint_nlu is None
+    finally:
+        activate(load_profile("clinic"))

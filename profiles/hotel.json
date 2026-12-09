@@ -113,7 +113,7 @@
     }
   ],
   "booking": {
-    "label": "room booking",
+    "label": "room",
     "item_type": "room",
     "fields": [
       "item",
@@ -122,6 +122,7 @@
       "guests",
       "name",
       "phone"
-    ]
+    ],
+    "default_time": "12:00"
   }
 }

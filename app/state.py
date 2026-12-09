@@ -59,7 +59,16 @@ class AppState:
             self.joint_nlu = self._joint_loader()
         except Exception as e:  # noqa: BLE001 - llm-mode profiles still work
             logger.error("Joint NLU not loaded: %s", e)
-        self.activate(profile_id)
+        try:
+            self.activate(profile_id)
+        except StateError as e:
+            # No NLU model (e.g. offline, not downloaded): start on a profile
+            # that does not need it, so hotel/college still work.
+            fallback = next((p["id"] for p in self.profiles() if p["mode"] == "llm"), None)
+            if fallback is None:
+                raise
+            logger.warning("%s Starting on '%s' instead.", e, fallback)
+            self.activate(fallback)
         self.started = True
 
     @staticmethod

@@ -136,6 +136,9 @@ def parse_profile(data, source: str = "profile") -> Profile:
     if booking is not None:
         if not isinstance(booking, dict) or not isinstance(booking.get("fields", []), list):
             err("booking must be an object with a 'fields' list")
+        dt = booking.get("default_time")
+        if dt is not None and not (isinstance(dt, str) and re.fullmatch(r"\d{2}:\d{2}", dt)):
+            err("booking.default_time must look like 12:00")
 
     known = set(Profile.__dataclass_fields__)
     unknown = sorted(set(data) - known)

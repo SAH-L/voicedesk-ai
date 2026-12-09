@@ -164,7 +164,9 @@ _EMERGENCY_RE = re.compile(
     r'\b(heart attack|cardiac arrest|stroke|chest pain|can\'?t breathe|'
     r'cannot breathe|not breathing|unconscious|passed out|choking|'
     r'severe bleeding|bleeding badly|overdose|suicidal|kill myself|'
-    r'anaphyla\w*|seizure|911|112|108|emergency)\b',
+    r'anaphyla\w*|seizure|medical emergency|(?:it\'?s|this is|having) an emergency|'
+    # Numbers only count as "call 112", so "room 112" or "emergency exit" don't end the call.
+    r'(?:call|dial|need|get) (?:an? )?(?:ambulance|911|112|108))\b',
     re.IGNORECASE,
 )
 

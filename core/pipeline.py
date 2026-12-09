@@ -156,8 +156,8 @@ class VoicePipeline:
         print(f"  🔀 {d.get('route')}: {d.get('intent')} (state={d.get('state')})")
         if d.get("error"):
             logger.warning(f"Turn {self._turn_count} degraded: {d['error']}")
-        if result.filler:
-            self._speak(result.filler)
+        # result.filler is not spoken: the reply is already ready, so it would
+        # only add delay. (The UI shows it.)
 
         # 4. Speak
         print(f'  🔊 AI: "{result.text}" (total: {time.time() - t0:.2f}s)')

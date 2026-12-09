@@ -18,7 +18,7 @@ HF_HUB_OFFLINE=1 venv/bin/python -m app  # leave running; open http://127.0.0.1:
 | # | Time | You do / say | Expect | Point out |
 |---|---|---|---|---|
 | 1 | 0:30 | **Intro** (no demo) | | "Runs on this laptop. One agent, many businesses. Only the LLM is online." |
-| 2 | 2:00 | Click **Start voice**. Say: *"What are your opening hours?"* | Agent answers 8 AM to 6 PM, Mon–Fri | Filler "One moment" while the LLM runs |
+| 2 | 2:00 | Click **Start voice**. Say: *"What are your opening hours?"* | Agent answers 8 AM to 6 PM, Mon–Fri | Works even offline (answered from the profile FAQ) |
 | | | *"I'd like to book a checkup."* | Asks for the date | |
 | | | *"Tomorrow."* → *"3 PM."* → *"Priya Sharma."* | Reads the booking back, asks to confirm | **Nothing is saved yet** |
 | | | *"Yes."* | "Done… Your reference is R …" | Open **Bookings**: the new row is there |
@@ -38,7 +38,7 @@ Spare line if there is time: *"Cancel my appointment, Priya Sharma."* → *"Yes.
 | Problem | Do this |
 |---|---|
 | Mic or voice fails | Same script by text in the Chat screen |
-| No internet / Gemini down | Clinic booking still works fully (local NLU). Hotel and college answer FAQs from their profile; bookings there need Gemini, so skip steps 4–5 booking |
+| No internet / Gemini down | Clinic booking and FAQs still work (local NLU). Hotel and college answer FAQs from their profile; bookings there need Gemini, so skip steps 4–5 booking |
 | Speech is slow (more than ~2 s before it speaks) | Set `TTS_ENGINE=say` in `.env`, restart the server |
 | Web UI fails | `venv/bin/python main.py --text --profile hotel` in the terminal |
 | Agent does something odd | Click **New conversation**; say "sorry, let me start again" |

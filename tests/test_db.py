@@ -76,3 +76,17 @@ def test_reset_demo_data_clears_everything_first(conn):
     assert db.find_bookings(conn, "clinic", name="Old Name") == []
     assert db.list_sessions(conn) == []
     assert len(db.find_bookings(conn, "hotel")) > 0
+
+
+def test_same_slot_cannot_be_booked_twice(conn):
+    db.create_booking(conn, "clinic", "Asha", "Dental", "2030-01-07", "10:00")
+    with pytest.raises(db.SlotTakenError):
+        db.create_booking(conn, "clinic", "Ravi", "Dental", "2030-01-07", "10:00")
+    db.create_booking(conn, "hotel", "Ravi", "Dental", "2030-01-07", "10:00")   # other profile ok
+    db.cancel_booking(conn, "clinic", name="Asha")
+    db.create_booking(conn, "clinic", "Ravi", "Dental", "2030-01-07", "10:00")  # freed by cancel
+
+
+def test_greeting_only_sessions_are_hidden(conn):
+    db.add_message(conn, "s1", "clinic", "agent", "Hello!")
+    assert db.list_sessions(conn) == []

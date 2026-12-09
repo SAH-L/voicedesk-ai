@@ -49,6 +49,10 @@ _REF_RE = re.compile(r"^R-\d{4}$", re.IGNORECASE)
 _UPDATABLE = ("name", "phone", "item", "date", "time")
 
 
+class SlotTakenError(ValueError):
+    """The same item is already booked at that date and time."""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -84,6 +88,8 @@ def _new_ref(conn) -> str:
 def create_booking(conn, profile_id, name, item, date, time, phone=None, notes=None) -> dict:
     if not name or not str(name).strip():
         raise ValueError("a booking needs a name")
+    if slot_taken(conn, profile_id, item, date, time):
+        raise SlotTakenError(f"{item} on {date} at {time} is already booked")
     now = _now()
     ref = _new_ref(conn)
     with conn:
@@ -94,6 +100,15 @@ def create_booking(conn, profile_id, name, item, date, time, phone=None, notes=N
              json.dumps(notes) if notes else None, now, now),
         )
     return get_booking(conn, profile_id, ref)
+
+
+def slot_taken(conn, profile_id, item, date, time) -> bool:
+    """True if an active booking already holds this item at this date and time."""
+    if not (item and date and time):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM bookings WHERE profile_id = ? AND item = ? AND date = ? AND time = ?"
+        " AND status = 'active'", (profile_id, item, date, time)).fetchone() is not None
 
 
 def get_booking(conn, profile_id, ref) -> Optional[dict]:
@@ -180,7 +195,8 @@ def list_sessions(conn, profile_id=None) -> list[dict]:
     if profile_id:
         sql += " WHERE profile_id = ?"
         args.append(profile_id)
-    sql += " GROUP BY session_id, profile_id ORDER BY last_id DESC"
+    # Sessions with only a greeting (page loads, profile switches) are not conversations.
+    sql += " GROUP BY session_id, profile_id HAVING SUM(role = 'user') > 0 ORDER BY last_id DESC"
     out = []
     for r in conn.execute(sql, args).fetchall():
         last = conn.execute("SELECT text FROM messages WHERE id = ?", (r["last_id"],)).fetchone()

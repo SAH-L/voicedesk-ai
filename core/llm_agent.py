@@ -38,6 +38,20 @@ OFFLINE_BOOKING_TEXT = ("I can't take bookings right now because my system is of
                         "Please try again in a moment.")
 SORRY_NOT_SAVED = "Sorry, I couldn't save that right now. Please try again in a moment."
 
+# A confirmation may be longer than a bare "yes" ("yes go ahead", "ok book it"),
+# as long as it does not also hedge or ask for a change.
+_YES_START_RE = re.compile(
+    r"^(yes|yeah|yep|yup|sure|ok|okay|correct|right|that'?s right|confirm|confirmed|"
+    r"sounds good|go ahead|please do|do it|perfect|great|that works|book it|"
+    r"absolutely|of course)\b", re.IGNORECASE)
+_HEDGE_RE = re.compile(
+    r"\b(no|not|but|change|wait|actually|instead|wrong|different|cancel)\b", re.IGNORECASE)
+
+
+def _is_yes(text: str) -> bool:
+    return bool(_YES_RE.match(text) or (_YES_START_RE.match(text) and not _HEDGE_RE.search(text)))
+
+
 _GOODBYE_RE = re.compile(
     r"^(bye|goodbye|good bye|see you|that'?s all|that is all|nothing else|"
     r"no,? that'?s all)\b", re.IGNORECASE)
@@ -55,13 +69,13 @@ TOOLS = [
      "parameters": {"type": "OBJECT", "properties": {
          "item": {"type": "STRING", "description": "What is being booked, from the catalogue"},
          "date": {"type": "STRING", "description": "YYYY-MM-DD (or words like 'tomorrow')"},
-         "time": {"type": "STRING", "description": "HH:MM, 24-hour"},
+         "time": {"type": "STRING", "description": "HH:MM, 24-hour (optional if the business has a default)"},
          "name": {"type": "STRING", "description": "The caller's full name"},
          "phone": {"type": "STRING", "description": "Contact number, if given"},
          "nights": {"type": "INTEGER", "description": "Number of nights (hotel)"},
          "guests": {"type": "INTEGER", "description": "Number of guests (hotel)"},
          "notes": {"type": "STRING", "description": "Any other detail, short text"}},
-         "required": ["item", "date", "time", "name"]}},
+         "required": ["item", "date", "name"]}},
     {"name": "cancel_booking",
      "description": "Propose cancelling a booking, by reference or by the caller's name. "
                     "Nothing is cancelled until the caller confirms.",
@@ -205,7 +219,7 @@ class LLMAgent:
             return None
         pending, self.pending = self.pending, None
         answer = text.strip().replace(",", "")
-        if _YES_RE.match(answer):
+        if _is_yes(answer):
             reply, ref, error = self._commit(pending)
             self._remember(text, reply)
             return self._reply(t0, reply, route="direct", ref=ref, error=error,
@@ -230,6 +244,9 @@ class LLMAgent:
                 return ("I couldn't find that booking any more. Anything else I can "
                         "help with?", None, None)
             return ("That's cancelled. Is there anything else I can help with?", b["ref"], None)
+        except storage.SlotTakenError:
+            return ("Sorry, that was just taken, so I haven't booked it. "
+                    "Would you like a different time?", None, None)
         except Exception as e:  # noqa: BLE001 - never say "done" on a failed write
             logger.error("Booking write failed: %s", e)
             return SORRY_NOT_SAVED, None, f"{type(e).__name__}: {e}"
@@ -273,11 +290,15 @@ class LLMAgent:
             problems.append("the date was not understood")
         else:
             problems += [x.message for x in validate_date(date)]
-        time_ = _norm_time(args.get("time"))
+        time_ = _norm_time(args.get("time") or p.booking.get("default_time"))
         if not time_:
             problems.append("the time was not understood")
         else:
             problems += [x.message for x in validate_time(time_)]
+
+        if item and date and time_ and not problems and storage.slot_taken(
+                self.db, self.profile_id, item, date, time_):
+            problems.append(f"{item} is already booked on {date} at {time_}; offer another time")
 
         name = str(args.get("name") or "").strip()
         if not name:

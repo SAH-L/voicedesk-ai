@@ -92,7 +92,9 @@ def test_reply_is_spoken(pipeline, monkeypatch):
     assert spoken == ["Sure."]
 
 
-def test_filler_is_spoken_before_the_reply(pipeline, monkeypatch):
+def test_filler_is_not_spoken_after_the_reply_is_ready(pipeline, monkeypatch):
+    """The agent is synchronous, so by the time the filler is known the reply is
+    ready; speaking "One moment" then only delayed the answer."""
     import core.pipeline as pipeline_mod
 
     pipeline.agent.handle_turn.return_value = TurnResult(
@@ -103,7 +105,7 @@ def test_filler_is_spoken_before_the_reply(pipeline, monkeypatch):
                         lambda self, t: order.append(t))
     pipeline._process_one_turn()
 
-    assert order == ["One moment.", "Answer."]
+    assert order == ["Answer."]
 
 
 def test_empty_transcript_is_skipped(pipeline):

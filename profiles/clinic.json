@@ -45,6 +45,10 @@
   ],
   "faqs": [
     {
+      "q": "What are your opening hours?",
+      "a": "We're open Monday to Friday, 8 AM to 6 PM."
+    },
+    {
       "q": "Do you accept insurance?",
       "a": "Yes, we accept most major insurance plans."
     },

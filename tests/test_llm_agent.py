@@ -178,3 +178,65 @@ def test_make_agent_picks_by_mode(hotel):
     assert isinstance(make_agent(hotel, db.connect(":memory:"), llm=FakeModel()), LLMAgent)
     clinic = load_profile("clinic")
     assert isinstance(make_agent(clinic, db.connect(":memory:"), joint_nlu=object()), Agent)
+
+
+# ── audit fixes ─────────────────────────────────────────────
+@pytest.mark.parametrize("reply", ["yes go ahead", "Yeah, that's right", "ok book it", "sure, please do"])
+def test_natural_yes_confirms(hotel, reply):
+    a = _agent(hotel)
+    _propose(a)
+    a.handle_turn(reply)
+    assert len(db.find_bookings(a.db, "hotel")) == 1
+
+
+@pytest.mark.parametrize("reply", ["yes but change the date", "ok wait, actually no"])
+def test_hedged_yes_does_not_confirm(hotel, reply):
+    a = _agent(hotel)
+    _propose(a)
+    a.llm.steps.append(("text", "Sure, which date?"))
+    a.handle_turn(reply)
+    assert db.find_bookings(a.db, "hotel") == []
+
+
+@pytest.mark.parametrize("text", ["Is there an emergency exit?", "my room number is 112",
+                                  "what's your emergency contact number"])
+def test_ordinary_sentences_are_not_emergencies(hotel, text):
+    a = _agent(hotel, ("text", "Answer."))
+    r = a.handle_turn(text)
+    assert not r.end_conversation and r.text == "Answer."
+
+
+def test_hotel_booking_uses_default_checkin_time(hotel):
+    a = _agent(hotel)
+    args = _args()
+    del args["time"]
+    assert a._run_tool("propose_booking", args)["ok"]
+    assert a.pending["args"]["time"] == "12:00"
+    assert "Shall I book that room?" in a.pending["readback"]
+
+
+def test_taken_slot_is_rejected_at_proposal(hotel):
+    a = _agent(hotel)
+    db.create_booking(a.db, "hotel", "Someone", "Deluxe", _good_date(), "12:00")
+    out = a._run_tool("propose_booking", _args())
+    assert not out["ok"] and "already booked" in out["problems"][0] and a.pending is None
+
+
+def test_clinic_offline_question_uses_faq():
+    from core.agent import Agent
+    from core.llm import LLMResponse
+
+    class DeadLLM:
+        def generate(self, *a, **k):
+            return LLMResponse("Sorry, I'm having trouble.", 0.0, ok=False, error="offline")
+
+        def clear_history(self):
+            pass
+
+    class Engine:
+        def predict(self, context, utterance):
+            return {"intent": "clinic_hours", "intent_confidence": 0.95, "slots": {},
+                    "raw_nlu_intent": "clinic_hours"}
+
+    r = Agent(Engine(), llm=DeadLLM()).handle_turn("What are your opening hours?")
+    assert "Monday to Friday" in r.text and r.debug["error"] == "offline"

@@ -108,6 +108,10 @@ class Agent:
             if not llm_result.ok:
                 error = llm_result.error
                 logger.warning("LLM degraded: %s", error)
+                from core.llm_agent import faq_fallback
+                from core.profile import active
+
+                response = faq_fallback(active(), text) or response
         else:
             response = routing.response
 
