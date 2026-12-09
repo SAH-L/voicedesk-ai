@@ -50,7 +50,11 @@ class VoicePipeline:
         self.stt = STT()
         self.tts = TTS()
         self.joint_nlu = None
-        self.agent = None
+        self.agent = None                # set by load_models(), or by the API server
+        self.turn_lock = threading.RLock()   # the server shares this with text chat
+        self.models_loaded = False
+        # idle | loading | listening | thinking | speaking  (read by the API)
+        self.state = "idle"
 
         self._running = False
         self._turn_count = 0
@@ -71,16 +75,18 @@ class VoicePipeline:
         self.tts.load()
         # LLM is lazy — it only needs the network on first use.
 
-        from core.llm_agent import make_agent
-        from core.profile import active
+        if self.agent is None:       # the API server supplies its own
+            from core.llm_agent import make_agent
+            from core.profile import active
 
-        profile = active()
-        if profile.mode == "nlu":
-            from core.nlu.joint_nlu import JointNLU
+            profile = active()
+            if profile.mode == "nlu":
+                from core.nlu.joint_nlu import JointNLU
 
-            self.joint_nlu = JointNLU()
-            self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
-        self.agent = make_agent(profile, storage.connect(), joint_nlu=self.joint_nlu)
+                self.joint_nlu = JointNLU()
+                self.joint_nlu.load(cfg.nlu.joint_nlu_model_path)
+            self.agent = make_agent(profile, storage.connect(), joint_nlu=self.joint_nlu)
+        self.models_loaded = True
 
         logger.info(f"All models loaded in {time.time() - t0:.1f}s")
 
@@ -94,6 +100,7 @@ class VoicePipeline:
         print("   Speak into your microphone. Press Ctrl+C to stop.\n")
 
         greeting = self.agent.greet()
+        self.state = "listening"
         self.audio_in.start()
         self._speak(greeting)
 
@@ -142,7 +149,9 @@ class VoicePipeline:
         print(f'\n  👤 You: "{text}" ({stt_elapsed:.2f}s)')
 
         # 3. Think (NLU → DST → router → LLM → guardrails)
-        result = self.agent.handle_turn(text)
+        self.state = "thinking"
+        with self.turn_lock:
+            result = self.agent.handle_turn(text)
         d = result.debug
         print(f"  🔀 {d.get('route')}: {d.get('intent')} (state={d.get('state')})")
         if d.get("error"):
@@ -159,6 +168,7 @@ class VoicePipeline:
         """Synthesise and play (blocking, no barge-in)."""
         if not text:
             return
+        self.state = "speaking"
         # Mute BEFORE synthesis: TTS can take several seconds, and anything the
         # mic captures in that window is either room noise or the previous
         # utterance's tail.
@@ -183,6 +193,7 @@ class VoicePipeline:
         if not text:
             return
 
+        self.state = "speaking"
         self._barge_in.clear()
         self.audio_out.reset()
         # Discard whatever arrived while we were thinking, so the monitor only
@@ -230,6 +241,8 @@ class VoicePipeline:
         self.preprocessor.reset_filter_state()
         self.audio_out.reset()
         self.audio_in.unmute()
+        if self._running:
+            self.state = "listening"
 
     # ── barge-in monitor ────────────────────────────────────
     def _start_monitor(self) -> None:
@@ -290,6 +303,7 @@ class VoicePipeline:
         if not self._running and self._monitor is None:
             return
         self._running = False
+        self.state = "idle"
         self._stop_monitor()
         try:
             self.audio_out.interrupt()

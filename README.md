@@ -42,6 +42,9 @@ NLU model comes from the Hugging Face Hub if `models/joint_nlu/` is missing).
 | `python main.py` | Full voice loop (microphone + speakers) |
 | `python main.py --text` | Text REPL — same NLU/DST/router/LLM path, no audio hardware |
 | `python main.py --check` | Validate config, load all models, exit |
+| `python main.py --profile hotel` | Pick a business (`clinic` default, `hotel`, `college`); works with `--text` too |
+| `python main.py --seed-demo` | Add a few fictional demo bookings, then exit |
+| `python -m app` | Local API on `127.0.0.1:8000` (chat, voice, profiles, bookings, history) |
 
 `--text` is the fastest way to exercise the conversation logic without a mic.
 
