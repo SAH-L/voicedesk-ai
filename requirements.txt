@@ -1,0 +1,46 @@
+# ============================================================
+# AI Voice Receptionist — Runtime Dependencies
+# Python 3.11.x REQUIRED (3.11.9+ recommended)
+#
+# Lower bounds + upper guards rather than hard pins: hard pins here
+# had already drifted from the installed environment (torch was pinned
+# to 2.5.1 while 2.10.0 was installed), which made the file misleading
+# rather than reproducible. Use `pip freeze > requirements.lock.txt`
+# for byte-exact reproduction of a known-good environment.
+# ============================================================
+
+# ---------- Core ----------
+python-dotenv>=1.0.1,<2
+
+# ---------- Audio ----------
+sounddevice>=0.5.1,<0.6
+numpy>=1.26.4,<3
+scipy>=1.14.1,<2
+noisereduce>=3.0.3,<4
+
+# ---------- VAD ----------
+silero-vad>=5.1.2,<6
+
+# ---------- PyTorch ----------
+torch>=2.5.1
+torchaudio>=2.5.1
+
+# ---------- STT ----------
+faster-whisper>=1.1.0,<2
+
+# ---------- TTS ----------
+coqui-tts[codec]>=0.27.5,<1
+six>=1.16.0
+
+# ---------- LLM ----------
+google-genai>=1.7.0,<2
+
+# ---------- NLU / Transformers stack ----------
+transformers>=4.45,<5
+safetensors>=0.4.5
+tokenizers>=0.20
+sentencepiece>=0.2.0
+huggingface-hub>=0.26
+
+# ---------- NLU / slot parsing ----------
+python-dateutil>=2.9.0

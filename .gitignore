@@ -1,0 +1,53 @@
+# ── Environment ──────────────────────────────────────────────
+.env
+.env.local
+venv/
+.venv/
+
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# ── Model weights (download via HuggingFace Hub or train locally) ──
+models/
+*.bin
+*.pt
+*.onnx
+*.safetensors
+
+# ── Runtime artifacts ────────────────────────────────────────
+# TTS phrase cache (regenerated on demand; may contain synthesized PII)
+assets/cache/
+# Conversation / NLU logs — contain patient PII. NEVER commit.
+logs/
+!logs/.gitkeep
+# TensorBoard training runs
+events.out.tfevents.*
+runs/
+
+# ── Tooling ──────────────────────────────────────────────────
+.tokensave/
+
+# ── IDE ──────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── OS ───────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Misc ─────────────────────────────────────────────────────
+download.png
+random.txt
