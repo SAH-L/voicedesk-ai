@@ -44,6 +44,17 @@ _TAG_TO_SLOT = {
 }
 
 
+def _bare_hour(raw_val: str) -> str:
+    """"10" -> "10:00", "4" -> "16:00": the reading that falls in opening hours."""
+    digits = re.fullmatch(r"(?:at |around |about )?(\d{1,2})", raw_val.lower())
+    if not digits or not 1 <= int(digits[1]) <= 23:
+        return raw_val
+    hour = int(digits[1])
+    if hour < 12 and hour < cfg.business.hours_start and hour + 12 < cfg.business.hours_end:
+        hour += 12
+    return f"{hour:02d}:00"
+
+
 def _normalize_slot(name: str, raw_val: str) -> str:
     """Normalise a raw span to the same canonical form the legacy path emits.
 
@@ -58,7 +69,7 @@ def _normalize_slot(name: str, raw_val: str) -> str:
         return res[0] if res else raw_val
     if name == "time":
         res = _extract_time(raw_val)
-        return res[0] if res else raw_val
+        return res[0] if res else _bare_hour(raw_val)
     if name == "phone":
         res = _extract_phone(raw_val)
         return res[0] if res else re.sub(r"\D", "", raw_val) or raw_val

@@ -12,6 +12,7 @@ AI Voice Receptionist — entry point.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 
 
@@ -32,7 +33,7 @@ def run_text_mode(cfg) -> int:
     from storage import db
 
     profile, joint = active(), None
-    if profile.mode == "nlu":
+    if profile.mode in ("nlu", "hybrid"):
         from core.nlu.joint_nlu import JointNLU, JointNLUError
 
         joint = JointNLU()
@@ -43,6 +44,7 @@ def run_text_mode(cfg) -> int:
             return 1
 
     agent = make_agent(profile, db.connect(), joint_nlu=joint)
+    agent.llm.warm_up()
     print("\n💬 Text mode — type 'quit' to exit, 'reset' to start a new call.\n")
 
     while True:
@@ -126,8 +128,10 @@ def main() -> int:
     if "--text" in args:
         return run_text_mode(cfg)
 
+    from core.llm import LLM
     from core.pipeline import VoicePipeline
 
+    threading.Thread(target=LLM().warm_up, name="llm-warmup", daemon=True).start()
     print("⏳ Loading models (first run downloads ~2GB)...")
     t0 = time.time()
     pipeline = VoicePipeline()

@@ -21,7 +21,8 @@ DEFAULT_PROFILE = "clinic"
 
 _DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _ID_RE = re.compile(r"^[a-z0-9_-]+$")
-_MODES = ("nlu", "llm")
+# nlu: trained model only; llm: Gemini only; hybrid: the trained model informs Gemini
+_MODES = ("nlu", "llm", "hybrid")
 
 
 class ProfileError(ValueError):

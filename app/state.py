@@ -129,7 +129,7 @@ class AppState:
             session_id = self.agent.session_id
             result = self.agent.handle_turn(text)
         d = result.debug
-        if d.get("route") in ("llm", "rag_llm"):
+        if d.get("route") in ("llm", "rag_llm", "hybrid", "fallback"):
             self.llm_failed = bool(d.get("error"))
         return {"session_id": session_id, "reply": result.text, "filler": result.filler,
                 "end_conversation": result.end_conversation, "debug": d}
