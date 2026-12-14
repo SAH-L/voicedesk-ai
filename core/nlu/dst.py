@@ -164,9 +164,14 @@ _EMERGENCY_RE = re.compile(
     r'\b(heart attack|cardiac arrest|stroke|chest pain|can\'?t breathe|'
     r'cannot breathe|not breathing|unconscious|passed out|choking|'
     r'severe bleeding|bleeding badly|overdose|suicidal|kill myself|'
-    r'anaphyla\w*|seizure|medical emergency|(?:it\'?s|this is|having) an emergency|'
-    # Numbers only count as "call 112", so "room 112" or "emergency exit" don't end the call.
-    r'(?:call|dial|need|get) (?:an? )?(?:ambulance|911|112|108))\b',
+    r'anaphyla\w*|seizure|'
+    # Any plain "emergency" counts, except "no/not an emergency" and things
+    # that are merely named after one ("emergency exit", "emergency contact").
+    r'(?<!no )(?<!not an )(?<!n\'t an )(?<!non-)emergency'
+    r'(?!\s+(?:exits?|contacts?|numbers?|doors?|stairs|lights?|kits?|'
+    r'departments?|services?|doctors?|phone|care|visits?|appointments?)\b)|'
+    # Numbers only count as "call 112", so "room 112" doesn't end the call.
+    r'(?:call|dial|need|get) (?:an? )?(?:ambulance|911|112|108))\b|^911\b',
     re.IGNORECASE,
 )
 
@@ -176,6 +181,34 @@ _NO_RE = re.compile(
     r'never mind|wait no|no wait)[.!]?$',
     re.IGNORECASE,
 )
+
+
+# A confirmation may be longer than a bare "yes" ("yes go ahead", "ok book it
+# please"), but every word must be agreement. One extra word of content ("yes
+# make it 3 nights", "ok what about Tuesday") means the caller said something
+# else, so it goes to the model instead of saving the old details.
+_AFFIRM = frozenset(
+    "yes yeah yep yup sure ok okay correct right confirm confirmed perfect great "
+    "absolutely definitely fine good sounds works proceed".split())
+_AGREEABLE = _AFFIRM | frozenset(
+    "please go ahead do it that this is the thats that's it's its for me all of course "
+    "and then book reserve thanks thank you lovely looks to with i am i'm um uh booking "
+    "appointment room visit a everything".split())
+_AGREE_PHRASE_RE = re.compile(r"\b(go ahead|book it|do it|please do|of course)\b", re.IGNORECASE)
+
+# "Is that right" is a question even when speech-to-text drops the "?", and
+# "I'm good, thanks" declines.
+_NOT_A_YES_RE = re.compile(r"^\s*(is|are|am|was)\b|\bi(['\u2019]?m| am) (all )?(good|fine|ok|okay)\b",
+                           re.IGNORECASE)
+
+
+def is_plain_yes(text: str, kind: str = "book") -> bool:
+    if text.strip().endswith("?") or _NOT_A_YES_RE.search(text):
+        return False
+    words = re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
+    extra = {"cancel": {"cancel"}, "update": {"change", "move", "reschedule"}}.get(kind, set())
+    return (bool(words) and all(w in _AGREEABLE or w in extra for w in words)
+            and (any(w in _AFFIRM for w in words) or bool(_AGREE_PHRASE_RE.search(text))))
 
 
 def _slot_value(v: Any) -> Any:
@@ -306,6 +339,18 @@ class DialogueStateTracker:
 
         # 3. Confirmation while waiting for one → execute the action.
         if new_intent in ("confirmation", "confirm_appointment") and self.state == State.CONFIRMING:
+            if not is_plain_yes(stripped):
+                # "Yes but make it 4": take the change, then read it back again.
+                for name in ("date", "time", "service_type"):
+                    if name not in new_slots and (
+                            found := self._recover_slot_from_text(name, stripped)):
+                        new_slots[name] = found
+                self._merge_slots(new_slots, overwrite=True)
+                self._last_classified_intent = "correction"
+                self.failed_turns = 0
+                self._validate_and_repair()
+                self._update_state()
+                return self._build_result(text)
             self._merge_slots(new_slots, overwrite=False)
             self._validate_and_repair()
             if self.repair_message:
@@ -628,6 +673,13 @@ class DialogueStateTracker:
         # FAQ / out-of-domain: don't clobber an in-flight task.
         if self.state not in (State.COLLECTING, State.CONFIRMING):
             self.state = State.COLLECTING
+
+    def reopen_for_time(self) -> None:
+        """The time was taken: drop it, keep everything else, and ask again."""
+        self.slots.pop("time", None)
+        self.completed_action = None
+        self.state = State.COLLECTING
+        self.set_expectation("time")
 
     def mark_action_complete(self, intent: Optional[str] = None) -> None:
         """Called by the pipeline once an action response has been delivered."""

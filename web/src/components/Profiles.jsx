@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
-import { accentFor, usePolling } from "../hooks.js";
+import { MODE_LABEL, accentFor, usePolling } from "../hooks.js";
 import ProfileEditor from "./ProfileEditor.jsx";
 
 export default function Profiles({ activeId, onActivate, onSaved, notify }) {
@@ -42,7 +42,7 @@ export default function Profiles({ activeId, onActivate, onSaved, notify }) {
               <div className="card pcard" key={p.id}>
                 <div className={"band " + (dark ? "dark" : "")} style={{ background: accentFor(p.id) }}>
                   <h2>{p.name}</h2>
-                  <span className="pill" style={{ marginTop: 8, background: "rgba(255,255,255,0.7)", color: "#000" }}>{p.mode === "nlu" ? "NLU" : p.mode === "llm" ? "LLM" : "invalid"}</span>
+                  <span className="pill" style={{ marginTop: 8, background: "rgba(255,255,255,0.7)", color: "#000" }}>{MODE_LABEL[p.mode] || "invalid"}</span>
                   {p.id === activeId && <span className="pill blue" style={{ marginLeft: 6 }}>Active</span>}
                 </div>
                 <div className="body-in">

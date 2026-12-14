@@ -277,3 +277,10 @@ table.data tr.fresh td { animation: flash 3s ease; }
 .toasts { position: fixed; right: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { background: var(--midnight); color: #fff; border-radius: 8px; padding: 12px 16px; font-size: 14px; max-width: 420px; animation: rise 240ms ease; }
 .toast.error { background: var(--red); }
+
+/* ── Inside the brain: numbered stages ── */
+.stage { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(128, 128, 128, 0.2); }
+.stage-head { display: flex; align-items: center; gap: 8px; }
+.stage-head h3 { margin: 0; }
+.stage-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #62aef0; color: #000; font-size: 11px; font-weight: 700; }
+.stage-hint { margin: 4px 0 8px; }

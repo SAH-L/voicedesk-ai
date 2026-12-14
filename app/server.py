@@ -10,8 +10,9 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -44,6 +45,15 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"])
+
+    @app.middleware("http")
+    async def _local_pages_only(req: Request, call_next):
+        """Other websites open in the same browser must not drive the agent."""
+        origin = req.headers.get("origin")
+        if origin and urlsplit(origin).hostname not in ("localhost", "127.0.0.1"):
+            return JSONResponse({"error": "Requests from other sites are not allowed."},
+                                status_code=403)
+        return await call_next(req)
 
     # ── errors: always {"error": "message"} ─────────────────
     @app.exception_handler(StateError)

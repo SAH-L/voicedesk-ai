@@ -80,7 +80,7 @@ class VoicePipeline:
             from core.profile import active
 
             profile = active()
-            if profile.mode == "nlu":
+            if profile.mode in ("nlu", "hybrid"):
                 from core.nlu.joint_nlu import JointNLU
 
                 self.joint_nlu = JointNLU()

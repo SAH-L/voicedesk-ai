@@ -389,3 +389,27 @@ def test_correction_phrase_recovers_a_slot_the_tagger_dropped(joint_dst):
     r = dst.process_turn("change it to cardiologist.", joint_nlu_engine=engine)
     assert r["slots"]["service_type"] == "Cardiology"
     assert r["_active_intent"] == "book_appointment"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("emergency please help", True), ("I have an emergency", True), ("emergency", True),
+    ("911", True), ("call an ambulance", True), ("he has chest pain", True),
+    ("where is the emergency exit", False), ("it's not an emergency", False),
+    ("who is the emergency contact", False), ("I'm in room 112", False),
+])
+def test_emergency_detection(text, expected):
+    from core.nlu.dst import _EMERGENCY_RE
+
+    assert bool(_EMERGENCY_RE.search(text)) is expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("yes", True), ("yes please", True), ("ok book it", True), ("that's right", True),
+    ("sounds good, thank you", True), ("go ahead", True), ("do it", True),
+    ("I'm good, thanks", False), ("is that right", False), ("no", False), ("thanks", False),
+    ("yes make it 3 nights", False), ("ok what about Tuesday", False), ("yes cancel it", False),
+])
+def test_only_a_plain_yes_confirms(text, expected):
+    from core.nlu.dst import is_plain_yes
+
+    assert is_plain_yes(text) is expected

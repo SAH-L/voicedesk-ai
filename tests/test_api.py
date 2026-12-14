@@ -156,7 +156,7 @@ def test_switching_profile_restarts_voice(client):
 
 
 def test_server_starts_without_the_nlu_model(tmp_path, monkeypatch):
-    """With no NLU model the clinic can't run; the server must still start."""
+    """Without the NLU model the hybrid clinic runs on the LLM alone."""
     profiles = tmp_path / "profiles"
     shutil.copytree(profile_mod.PROFILES_DIR, profiles)
     monkeypatch.setattr(profile_mod, "PROFILES_DIR", profiles)
@@ -167,6 +167,15 @@ def test_server_starts_without_the_nlu_model(tmp_path, monkeypatch):
     state = AppState(db_path=tmp_path / "t.db", joint_loader=no_model)
     state.start()
     try:
-        assert state.profile.mode == "llm" and state.joint_nlu is None
+        assert state.profile.id == "clinic" and state.joint_nlu is None
+        assert type(state.agent) is LLMAgent
     finally:
         activate(load_profile("clinic"))
+
+
+def test_other_websites_cannot_drive_the_agent(client):
+    r = client.post("/api/voice/start", headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403 and "error" in r.json()
+    assert client.get("/api/voice/status").json()["running"] is False
+    ok = client.post("/api/chat", json={"text": "hi"}, headers={"Origin": "http://localhost:5173"})
+    assert ok.status_code == 200

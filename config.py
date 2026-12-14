@@ -131,12 +131,16 @@ class LLMConfig:
 
     api_key: str = ""
     model: str = "gemini-2.5-flash"
+    # Used when `model` is rate limited or stalls; "" turns this off.
+    backup_model: str = "gemini-3.1-flash-lite"
     max_tokens: int = 256
     temperature: float = 0.7
     # Hard ceiling on a single request. Without this a hung connection blocks
     # the voice loop forever and the caller hears silence.
-    timeout_s: float = 12.0
-    max_retries: int = 3
+    timeout_s: float = 7.0
+    # No reply after this long: ask the backup model too, first answer wins.
+    hedge_s: float = 2.5
+    max_retries: int = 2
     retry_base_delay_s: float = 1.0
     # gemini-2.5-* enable "thinking" by default, which both adds latency and
     # consumes max_output_tokens. 0 disables it for supported models.
@@ -342,10 +346,12 @@ class Config:
         llm = LLMConfig(
             api_key=_get_env("GEMINI_API_KEY", ""),
             model=_get_env("GEMINI_MODEL", "gemini-2.5-flash"),
+            backup_model=_get_env("GEMINI_BACKUP_MODEL", "gemini-3.1-flash-lite"),
             max_tokens=_get_env_int("GEMINI_MAX_TOKENS", 256),
             temperature=_get_env_float("GEMINI_TEMPERATURE", 0.7),
-            timeout_s=_get_env_float("GEMINI_TIMEOUT_S", 12.0),
-            max_retries=_get_env_int("GEMINI_MAX_RETRIES", 3),
+            timeout_s=_get_env_float("GEMINI_TIMEOUT_S", 7.0),
+            hedge_s=_get_env_float("GEMINI_HEDGE_S", 2.5),
+            max_retries=_get_env_int("GEMINI_MAX_RETRIES", 2),
             retry_base_delay_s=_get_env_float("GEMINI_RETRY_BASE_DELAY_S", 1.0),
             thinking_budget=_get_env_int("GEMINI_THINKING_BUDGET", 0),
         )

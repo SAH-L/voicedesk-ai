@@ -19,7 +19,7 @@ def _clinic_dict() -> dict:
 
 def test_clinic_loads():
     p = load_profile("clinic")
-    assert p.mode == "nlu"
+    assert p.mode == "hybrid"
     assert len([c for c in p.catalog if c["type"] == "doctor"]) == 3
     assert len([c for c in p.catalog if c["type"] == "service"]) == 17
 

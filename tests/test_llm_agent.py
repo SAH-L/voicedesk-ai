@@ -53,8 +53,7 @@ def _agent(hotel, *steps):
 
 
 def _propose(a, **over):
-    a.llm.steps[:0] = [("call", "propose_booking", _args(**over)),
-                       ("text", "Deluxe for 2 nights. Shall I book that?")]
+    a.llm.steps[:0] = [("call", "propose_booking", _args(**over))]   # code reads it back
     return a.handle_turn("book a deluxe room")
 
 
@@ -88,12 +87,12 @@ def test_no_saves_nothing(hotel):
     assert "change" in r.text and a.pending is None
 
 
-def test_other_reply_clears_pending_and_goes_to_the_model(hotel):
+def test_side_question_is_answered_and_the_read_back_repeated(hotel):
     a = _agent(hotel)
     _propose(a)
     a.llm.steps.append(("text", "Breakfast is included."))
     r = a.handle_turn("is breakfast included?")
-    assert a.pending is None and "Breakfast" in r.text
+    assert "Breakfast" in r.text and r.text.endswith("Shall I book that room?")
     assert db.find_bookings(a.db, "hotel") == []
 
 
@@ -117,11 +116,10 @@ def test_unknown_room_and_missing_fields_are_rejected(hotel):
 def test_cancel_flow(hotel):
     a = _agent(hotel)
     db.create_booking(a.db, "hotel", "Meera Nair", "Deluxe", _good_date(), "12:00")
-    a.llm.steps += [("call", "cancel_booking", {"name": "meera nair"}),
-                    ("text", "Cancel your Deluxe booking?")]
+    a.llm.steps += [("call", "cancel_booking", {"name": "meera nair"})]
     a.handle_turn("cancel my booking")
     assert a.pending["kind"] == "cancel"
-    r = a.handle_turn("yes")
+    r = a.handle_turn("yes cancel it")
     assert "cancelled" in r.text
     assert db.find_bookings(a.db, "hotel")[0]["status"] == "cancelled"
 
@@ -177,6 +175,7 @@ def test_make_agent_picks_by_mode(hotel):
 
     assert isinstance(make_agent(hotel, db.connect(":memory:"), llm=FakeModel()), LLMAgent)
     clinic = load_profile("clinic")
+    clinic.mode = "nlu"
     assert isinstance(make_agent(clinic, db.connect(":memory:"), joint_nlu=object()), Agent)
 
 
@@ -189,7 +188,9 @@ def test_natural_yes_confirms(hotel, reply):
     assert len(db.find_bookings(a.db, "hotel")) == 1
 
 
-@pytest.mark.parametrize("reply", ["yes but change the date", "ok wait, actually no"])
+@pytest.mark.parametrize("reply", [
+    "yes but change the date", "ok wait, actually no", "yes make it 3 nights",
+    "ok what about Tuesday", "sure, how much is it", "right, is breakfast included?", "yes?"])
 def test_hedged_yes_does_not_confirm(hotel, reply):
     a = _agent(hotel)
     _propose(a)
@@ -240,3 +241,9 @@ def test_clinic_offline_question_uses_faq():
 
     r = Agent(Engine(), llm=DeadLLM()).handle_turn("What are your opening hours?")
     assert "Monday to Friday" in r.text and r.debug["error"] == "offline"
+
+
+@pytest.mark.parametrize("name", ["Caller", "Caller's Son", "the guest", "unknown", "N/A", ""])
+def test_placeholder_names_are_rejected(hotel, name):
+    out = _agent(hotel)._run_tool("propose_booking", _args(name=name))
+    assert not out["ok"] and "ask for it" in out["problems"][0]

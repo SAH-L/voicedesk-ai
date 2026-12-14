@@ -1,7 +1,7 @@
 {
   "id": "clinic",
   "name": "Apex Medical Clinic",
-  "mode": "nlu",
+  "mode": "hybrid",
   "agent_name": "Sarah",
   "role": "receptionist",
   "description": "A general medical clinic.",

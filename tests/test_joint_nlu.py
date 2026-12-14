@@ -148,3 +148,10 @@ def test_full_booking_reaches_confirmation_then_done(joint_engine):
 
     dst.mark_action_complete(routing.execute_action)
     assert dst.state == State.DONE
+
+
+@pytest.mark.parametrize("raw,expected", [("10", "10:00"), ("4", "16:00"), ("at 12", "12:00"), ("99", "99")])
+def test_bare_hours_become_times(raw, expected):
+    from core.nlu.joint_nlu import _normalize_slot
+
+    assert _normalize_slot("time", raw) == expected

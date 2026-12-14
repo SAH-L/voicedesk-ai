@@ -50,7 +50,7 @@ _UPDATABLE = ("name", "phone", "item", "date", "time")
 
 
 class SlotTakenError(ValueError):
-    """The same item is already booked at that date and time."""
+    """The booking would clash with another active one."""
 
 
 def _now() -> str:
@@ -88,7 +88,7 @@ def _new_ref(conn) -> str:
 def create_booking(conn, profile_id, name, item, date, time, phone=None, notes=None) -> dict:
     if not name or not str(name).strip():
         raise ValueError("a booking needs a name")
-    if slot_taken(conn, profile_id, item, date, time):
+    if slot_taken(conn, profile_id, item, date, time, notes=notes):
         raise SlotTakenError(f"{item} on {date} at {time} is already booked")
     now = _now()
     ref = _new_ref(conn)
@@ -102,13 +102,44 @@ def create_booking(conn, profile_id, name, item, date, time, phone=None, notes=N
     return get_booking(conn, profile_id, ref)
 
 
-def slot_taken(conn, profile_id, item, date, time) -> bool:
-    """True if an active booking already holds this item at this date and time."""
+def slot_taken(conn, profile_id, item, date, time, notes=None, exclude_ref=None) -> bool:
+    """True if this booking would clash with an active one.
+
+    * stays (notes has `nights`): the same item on overlapping nights
+    * with a doctor: that doctor at that time, whatever the service; two
+      different doctors never clash
+    * otherwise: the same item at the same date and time
+    """
     if not (item and date and time):
         return False
-    return conn.execute(
-        "SELECT 1 FROM bookings WHERE profile_id = ? AND item = ? AND date = ? AND time = ?"
-        " AND status = 'active'", (profile_id, item, date, time)).fetchone() is not None
+    notes = notes or {}
+    for b in find_bookings(conn, profile_id, status="active"):
+        if exclude_ref and b["ref"] == exclude_ref:
+            continue
+        if notes.get("nights") or b["notes"].get("nights"):
+            if b["item"] == item and _stays_overlap(date, notes, b):
+                return True
+            continue
+        if (b["date"], b["time"]) != (date, time):
+            continue
+        mine, theirs = notes.get("doctor"), b["notes"].get("doctor")
+        if mine and theirs:
+            if mine == theirs:
+                return True
+        elif b["item"] == item:
+            return True
+    return False
+
+
+def _stays_overlap(date, notes, other) -> bool:
+    def span(d, n):
+        start = datetime.strptime(d, "%Y-%m-%d").date()
+        return start, start + timedelta(days=int(n.get("nights") or 1))
+
+    if not other["date"]:
+        return False
+    (a1, a2), (b1, b2) = span(date, notes), span(other["date"], other["notes"])
+    return a1 < b2 and b1 < a2
 
 
 def get_booking(conn, profile_id, ref) -> Optional[dict]:
@@ -158,6 +189,11 @@ def update_booking(conn, profile_id, ref_or_name, **changes) -> Optional[dict]:
          else _newest_active(conn, profile_id, name=ident))
     if not b:
         return None
+    merged = {**b, **{k: v for k, v in changes.items() if k != "notes"},
+              "notes": {**b["notes"], **(changes.get("notes") or {})}}
+    if slot_taken(conn, profile_id, merged["item"], merged["date"], merged["time"],
+                  notes=merged["notes"], exclude_ref=b["ref"]):
+        raise SlotTakenError(f"{merged['item']} on {merged['date']} at {merged['time']} is taken")
     sets, args = [], []
     for key, value in changes.items():
         if key in _UPDATABLE:

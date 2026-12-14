@@ -91,12 +91,33 @@ class Agent:
             system_context=self._last_response,
             joint_nlu_engine=self.joint_nlu,
         )
-        nlu_ms = _ms(t0)
+        result = self.respond(text, nlu, t0, nlu_ms=_ms(t0))
+        nlu_logger.log_turn({
+            **nlu,
+            "text": text,
+            "route": result.debug["route"],
+            "response": result.text,
+            "latency_s": round(result.debug["timings_ms"]["total"] / 1000, 3),
+        })
+        return result
+
+    def respond(self, text: str, nlu: dict, t0: float, nlu_ms: int = 0,
+                use_llm: bool = True) -> TurnResult:
+        """Answer a turn the DST has already processed.
+
+        `use_llm=False` answers open questions from the profile's FAQs only
+        (the hybrid agent uses this when the LLM is unreachable).
+        """
         routing = route(nlu, last_response=self._last_response)
 
         llm_ms = 0
         error = None
-        if routing.needs_llm:
+        if routing.needs_llm and not use_llm:
+            from core.llm_agent import OFFLINE_TEXT, faq_fallback
+            from core.profile import active
+
+            response = faq_fallback(active(), text) or OFFLINE_TEXT
+        elif routing.needs_llm:
             t1 = time.time()
             llm_result = self.llm.generate(
                 text,
@@ -123,7 +144,10 @@ class Agent:
                                  nlu["slots"])
             response, booking_ref = outcome.text, outcome.booking_ref
             error = outcome.error or error
-            self.dst.mark_action_complete(routing.execute_action)
+            if outcome.slot_taken:
+                self.dst.reopen_for_time()
+            else:
+                self.dst.mark_action_complete(routing.execute_action)
 
         # Remember what we asked for, so a bare answer can be resolved next turn
         if routing.path.value == "clarify":
@@ -136,18 +160,10 @@ class Agent:
         self._last_response = final
         total_ms = _ms(t0)
 
-        nlu_logger.log_turn({
-            **nlu,
-            "text": text,
-            "route": routing.path.value,
-            "response": final,
-            "latency_s": round(total_ms / 1000, 3),
-        })
-
         debug = {
             "intent": nlu.get("intent"),
             "confidence": nlu.get("confidence"),
-            "state": nlu.get("state"),
+            "state": self.dst.state.value,
             "route": routing.path.value,
             "slots": nlu.get("slots"),
             "missing_slots": nlu.get("missing_slots"),
