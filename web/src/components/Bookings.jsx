@@ -2,6 +2,10 @@ import { useRef, useState } from "react";
 import { api } from "../api.js";
 import { fmtTime, usePolling } from "../hooks.js";
 
+const details = (n) =>
+  [n?.doctor, n?.nights && `${n.nights} ${n.nights === 1 ? "night" : "nights"}`,
+    n?.guests && `${n.guests} ${n.guests === 1 ? "guest" : "guests"}`, n?.notes].filter(Boolean).join(", ");
+
 export default function Bookings({ profileId, label, notify }) {
   const [rows, setRows] = useState(null);
   const [status, setStatus] = useState("");
@@ -60,7 +64,7 @@ export default function Bookings({ profileId, label, notify }) {
         <div className="table-wrap">
           <table className="data">
             <thead><tr>
-              <th>Ref</th><th>Name</th><th>Item</th><th>Date</th><th>Time</th><th>Phone</th><th>Status</th><th>Created</th><th />
+              <th>Ref</th><th>Name</th><th>Item</th><th>Details</th><th>Date</th><th>Time</th><th>Phone</th><th>Status</th><th>Created</th><th />
             </tr></thead>
             <tbody>
               {rows.map((b) => (
@@ -68,6 +72,7 @@ export default function Bookings({ profileId, label, notify }) {
                   <td><b>{b.ref}</b></td>
                   <td>{b.name}</td>
                   <td>{b.item}</td>
+                  <td className="small">{details(b.notes) || "—"}</td>
                   <td>{b.date}</td>
                   <td>{b.time}</td>
                   <td>{b.phone || "—"}</td>

@@ -10,9 +10,10 @@ function Chips({ debug }) {
   if (!debug) return null;
   return (
     <div className="chips">
+      {debug.nlu?.intent && <span className="pill" title="Intent from the trained model">{debug.nlu.intent.replace(/_/g, " ")}</span>}
       {debug.route && <span className="pill">{debug.route}</span>}
       {debug.booking_ref && <span className="pill green pop">✓ {debug.booking_ref}</span>}
-      {debug.error && <span className="pill red">error</span>}
+      {debug.error && <span className={"pill " + (debug.route === "fallback" ? "" : "red")}>{debug.route === "fallback" ? "Gemini offline" : "error"}</span>}
     </div>
   );
 }

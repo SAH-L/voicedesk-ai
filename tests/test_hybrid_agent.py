@@ -96,7 +96,9 @@ def test_proposal_is_read_back_then_yes_saves_once(hybrid):
 def test_after_booking_only_the_caller_is_remembered(hybrid):
     _propose(hybrid)
     r = _say(hybrid, "yes", intent="confirmation")
-    assert r.debug["slots"] == {"patient_name": "Priya Sharma"}
+    assert list(hybrid[0].dst.slots) == ["patient_name"]
+    assert r.debug["slots"]["service_type"] == "Dermatology"     # shown: what was saved
+    assert r.debug["missing_slots"] == []
 
 
 def test_yes_with_a_change_reproposes(hybrid):
@@ -204,3 +206,9 @@ def test_offline_yes_with_a_change_does_not_save_the_old_details(hybrid):
     assert _rows(hybrid) == [] and "4 PM" in r.text
     _say(hybrid, "yes", intent="confirmation")
     assert _rows(hybrid)[0]["time"] == "16:00"
+
+
+def test_catalogue_fills_what_the_tagger_missed(hybrid):
+    r = _say(hybrid, "book a consultation tomorrow", ("text", "What time?"), intent="book_appointment")
+    assert r.debug["slots"]["service_type"] == "Consultation" and r.debug["slots"]["date"]
+    assert r.debug["nlu"]["slots"] == []           # the UI still shows the model's own output

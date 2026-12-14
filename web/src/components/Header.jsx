@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { accentFor } from "../hooks.js";
+import { MODE_LABEL, accentFor } from "../hooks.js";
 
 const LLM_TEXT = {
   ok: ["green", "LLM ok"],
@@ -8,8 +8,8 @@ const LLM_TEXT = {
 };
 const LLM_TIP = {
   ok: "Gemini is reachable.",
-  no_key: "GEMINI_API_KEY is not set. The agent still works for the clinic and answers FAQs from the profile.",
-  offline: "The last LLM call failed. FAQs are answered from the profile; bookings need the LLM.",
+  no_key: "GEMINI_API_KEY is not set. The clinic runs on the trained model alone; other profiles only answer FAQs.",
+  offline: "The last Gemini call failed. The clinic carries on with the trained model alone; it recovers by itself.",
 };
 
 function Switcher({ profiles, active, onPick }) {
@@ -38,7 +38,7 @@ function Switcher({ profiles, active, onPick }) {
             >
               <span className="swatch" style={{ background: accentFor(p.id) }} />
               <span className="grow">{p.name}</span>
-              <span className="pill">{p.mode === "nlu" ? "NLU" : p.mode === "llm" ? "LLM" : "invalid"}</span>
+              <span className="pill">{MODE_LABEL[p.mode] || "invalid"}</span>
               {p.id === active && <span className="pill blue">Active</span>}
             </button>
           ))}
@@ -56,6 +56,9 @@ export default function Header({ status, voice, profiles, onPick }) {
       <div className="brand"><span className="brand-mark">🎙</span>VoiceDesk</div>
       <Switcher profiles={profiles} active={status?.profile} onPick={onPick} />
       <div className="spacer" />
+      <div className="status" title={status?.nlu_loaded ? "Our fine-tuned DeBERTa intent and slot model is loaded." : "The trained model is not loaded; the clinic runs on Gemini alone."}>
+        <span className={"dot " + (status ? (status.nlu_loaded ? "green" : "amber") : "")} />DeBERTa {status ? (status.nlu_loaded ? "ok" : "off") : "…"}
+      </div>
       <div className="status" title={LLM_TIP[status?.llm] || ""}>
         <span className={"dot " + tone} />{label}
       </div>

@@ -2,7 +2,29 @@ import { useState } from "react";
 import { api } from "../api.js";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-const lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const MODES = {
+  hybrid: "Hybrid (trained DeBERTa model + Gemini)",
+  nlu: "Trained DeBERTa model only",
+  llm: "Gemini only",
+};
+
+// Blank rows are fine while editing; they are dropped on save.
+const tidy = (p) => {
+  const list = (xs) => (xs || []).map((x) => x.trim()).filter(Boolean);
+  return {
+    ...p,
+    greetings: list(p.greetings),
+    goodbyes: list(p.goodbyes),
+    facts: list(p.facts),
+    faqs: (p.faqs || []).filter((f) => f.q.trim() || f.a.trim()),
+  };
+};
+// The form needs these to render; anything else is checked by the server.
+const formProblem = (p) =>
+  !p || typeof p !== "object" || Array.isArray(p) ? "must be an object"
+    : !p.hours || !Array.isArray(p.hours.days) ? "hours.days is missing"
+      : ["greetings", "goodbyes", "facts", "faqs", "catalog"].find((k) => p[k] && !Array.isArray(p[k]))
+        ? "lists must be lists" : null;
 
 const Field = ({ label, children, wide }) => (
   <label className={"field " + (wide ? "wide" : "")}><span>{label}</span>{children}</label>
@@ -22,11 +44,15 @@ export default function ProfileEditor({ initial, onClose, onSaved, notify }) {
   );
 
   const switchTab = (t) => {
+    if (t === tab) return;
     setError("");
     if (t === "raw" && tab === "form") setRaw(JSON.stringify(draft, null, 2));
     if (t === "form" && tab === "raw") {
       try {
-        setDraft(JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        const problem = formProblem(parsed);
+        if (problem) throw new Error(problem);
+        setDraft(parsed);
       } catch (e) {
         setError("Raw JSON is not valid: " + e.message);
         return;
@@ -37,7 +63,7 @@ export default function ProfileEditor({ initial, onClose, onSaved, notify }) {
 
   const save = async () => {
     setError("");
-    let data = draft;
+    let data = tidy(draft);
     if (tab === "raw") {
       try {
         data = JSON.parse(raw);
@@ -68,7 +94,7 @@ export default function ProfileEditor({ initial, onClose, onSaved, notify }) {
       <div className="page-head">
         <button className="btn" onClick={onClose}>← Back to profiles</button>
         <h1 style={{ marginTop: 8 }}>{initial.name}</h1>
-        <p>Mode: {initial.mode === "nlu" ? "NLU (trained model)" : "LLM (Gemini)"} · id: {initial.id}</p>
+        <p>Mode: {MODES[initial.mode] || initial.mode} · id: {initial.id}</p>
       </div>
 
       <div className="tabs">
@@ -124,10 +150,10 @@ export default function ProfileEditor({ initial, onClose, onSaved, notify }) {
             <p className="caption" style={{ marginTop: -8 }}>One per line. {"{name}"} and {"{agent_name}"} are filled in.</p>
             <div className="form-grid">
               <Field label="Greetings">
-                <textarea value={(draft.greetings || []).join("\n")} onChange={(e) => set({ greetings: lines(e.target.value) })} />
+                <textarea value={(draft.greetings || []).join("\n")} onChange={(e) => set({ greetings: e.target.value.split("\n") })} />
               </Field>
               <Field label="Goodbyes">
-                <textarea value={(draft.goodbyes || []).join("\n")} onChange={(e) => set({ goodbyes: lines(e.target.value) })} />
+                <textarea value={(draft.goodbyes || []).join("\n")} onChange={(e) => set({ goodbyes: e.target.value.split("\n") })} />
               </Field>
             </div>
           </div>
@@ -166,6 +192,7 @@ export default function ProfileEditor({ initial, onClose, onSaved, notify }) {
                 <input type="text" value={c.details || ""} onChange={(e) => updCat(i, { details: e.target.value })} />
                 <input
                   type="text"
+                  key={`${i}:${(c.aliases || []).join(",")}`}
                   defaultValue={(c.aliases || []).join(", ")}
                   onBlur={(e) => updCat(i, { aliases: e.target.value.split(",").map((a) => a.trim()).filter(Boolean) })}
                 />

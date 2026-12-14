@@ -52,6 +52,7 @@ class HybridAgent(LLMAgent):
         self._pred: Optional[dict] = None
         self._nlu: Optional[dict] = None
         self._nlu_ms = 0
+        self._done_slots: Optional[dict] = None    # what this turn saved, for display
         # True when the last reply was the state machine's own read-back.
         self._classic_confirming = False
 
@@ -78,14 +79,28 @@ class HybridAgent(LLMAgent):
 
     def _understand(self, text: str) -> None:
         """Run the trained model once and update the dialogue state with it."""
-        self._pred = self._nlu = None
+        self._pred = self._nlu = self._done_slots = None
         try:
             self._pred = self.joint_nlu.predict(self._last_response, text)
             self._nlu = self.dst.process_turn(
                 text, system_context=self._last_response,
-                joint_nlu_engine=_Predicted(self._pred))
+                joint_nlu_engine=_Predicted(self._with_lookups(self._pred, text)))
         except Exception as e:  # noqa: BLE001 - the LLM can still answer without hints
             logger.exception("NLU failed this turn: %s", e)
+
+    def _with_lookups(self, pred: dict, text: str) -> dict:
+        """Fill what the tagger missed from the catalogue and date/time rules.
+
+        Only for details we don't have yet, so it can never undo a correction.
+        `pred` itself is left alone: the UI shows what the model really said.
+        """
+        slots = dict(pred["slots"])
+        for name in ("service_type", "date", "time"):
+            if name not in slots and not self.dst.slots.get(name):
+                found = self.dst._recover_slot_from_text(name, text)
+                if found:
+                    slots[name] = found
+        return {**pred, "slots": slots}
 
     def _settle(self) -> None:
         """Make the DST agree with what was really said and done this turn."""
@@ -114,6 +129,7 @@ class HybridAgent(LLMAgent):
     def _commit(self, pending: dict):
         reply, ref, error = super()._commit(pending)
         if ref:
+            self._done_slots = dict(self.dst.slots)
             self.dst.slots = {k: v for k, v in self.dst.slots.items() if k in _KEEP_AFTER_ACTION}
             self.dst.mark_action_complete(_KIND_TO_INTENT[pending["kind"]])
         elif pending["kind"] == "book" and not error:
@@ -186,8 +202,8 @@ class HybridAgent(LLMAgent):
         out["state"] = self.dst.state.value
         out["task"] = self.dst.intent if self.dst.intent in REQUIRED_SLOTS else None
         out["slots"] = {k: v.get("value") if isinstance(v, dict) else v
-                        for k, v in self.dst.slots.items()}
-        out["missing_slots"] = self.dst.missing_slots
+                        for k, v in (self._done_slots or self.dst.slots).items()}
+        out["missing_slots"] = [] if self.dst.state == State.DONE else self.dst.missing_slots
         return out
 
     def _debug(self, t0, **kw) -> dict:

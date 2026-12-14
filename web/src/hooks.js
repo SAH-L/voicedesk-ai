@@ -33,3 +33,6 @@ export function fmtTime(iso) {
   const d = new Date(iso);
   return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
+
+// Which brain a profile uses.
+export const MODE_LABEL = { hybrid: "DeBERTa + Gemini", nlu: "DeBERTa", llm: "Gemini" };
