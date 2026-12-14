@@ -108,3 +108,62 @@ def test_prompt_states_the_agent_can_book():
     prompt = build_system_prompt()
     assert "CAN book" in prompt
     assert "Never tell a caller you are unable to book" in prompt
+
+
+@pytest.fixture
+def fake_gemini(monkeypatch):
+    """LLM(model="main", backup "backup") whose answers the test scripts."""
+    import time
+    from types import SimpleNamespace
+
+    from config import cfg
+    from core import llm as llm_mod
+
+    monkeypatch.setattr(cfg.llm, "backup_model", "backup")
+    monkeypatch.setattr(cfg.llm, "max_retries", 2)
+    monkeypatch.setattr(cfg.llm, "hedge_s", 0.05)
+    monkeypatch.setattr(cfg.llm, "timeout_s", 0.4)
+    monkeypatch.setattr(llm_mod, "_RESTING", {})
+    used, behaviour = [], {}
+
+    def generate_content(model, contents, config):
+        used.append(model)
+        what = behaviour.get(model, "Hello.")
+        if what == "hang":
+            time.sleep(1.5)
+        if isinstance(what, Exception):
+            raise what
+        return SimpleNamespace(text=what)
+
+    m = LLM(api_key="k", model="main")
+    m._client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    return m, used, behaviour
+
+
+def test_backup_model_answers_when_the_main_one_is_rate_limited(fake_gemini):
+    m, used, behaviour = fake_gemini
+    behaviour["main"] = RuntimeError("429 RESOURCE_EXHAUSTED")
+    assert m.generate("hi").ok and used == ["main", "backup"]
+    # The main model is left alone for a moment instead of failing every turn.
+    assert m.generate("hi").ok and used == ["main", "backup", "backup"]
+
+
+def test_backup_model_answers_when_the_main_one_stalls(fake_gemini):
+    m, used, behaviour = fake_gemini
+    behaviour["main"] = "hang"
+    r = m.generate("hi")
+    assert r.ok and r.elapsed < 0.4 and used == ["main", "backup"]
+
+
+def test_total_outage_is_bounded_and_then_skipped(fake_gemini):
+    m, used, behaviour = fake_gemini
+    behaviour.update(main="hang", backup="hang")
+    r = m.generate("hi")
+    assert not r.ok and r.elapsed < 1
+    assert not m.generate("hi").ok and len(used) == 2      # no new requests for now
+
+
+def test_bad_request_is_not_retried(fake_gemini):
+    m, used, behaviour = fake_gemini
+    behaviour["main"] = RuntimeError("400 INVALID_ARGUMENT")
+    assert not m.generate("hi").ok and used == ["main"]

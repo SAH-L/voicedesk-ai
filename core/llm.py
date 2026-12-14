@@ -18,8 +18,10 @@ Hardening over the previous version:
 from __future__ import annotations
 
 import logging
+import queue
 import random
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -156,6 +158,20 @@ def _is_retryable(exc: Exception) -> bool:
     return any(marker in blob for marker in _RETRYABLE_MARKERS)
 
 
+_CLIENTS: dict[str, Any] = {}
+# The API rejects request deadlines shorter than this, so shorter limits are
+# enforced only on our side.
+_MIN_API_TIMEOUT_S = 10.0
+
+
+# Model name -> when to try it again after it was rate limited or stalled.
+_RESTING: dict[str, float] = {}
+_REST_S = 30.0
+# Pseudo-model: no model answered at all, so don't make every turn wait.
+_ALL = "*"
+_REST_ALL_S = 8.0
+
+
 class LLM:
     """Google Gemini client for conversational responses."""
 
@@ -191,17 +207,23 @@ class LLM:
         from google import genai
         from google.genai import types as genai_types
 
-        self._client = genai.Client(
-            api_key=self.api_key,
-            http_options=genai_types.HttpOptions(timeout=int(cfg.llm.timeout_s * 1000)),
-        )
+        # One client per key: a new connection costs seconds, and every profile
+        # switch builds a new agent.
+        if self.api_key not in _CLIENTS:
+            _CLIENTS[self.api_key] = genai.Client(
+                api_key=self.api_key,
+                http_options=genai_types.HttpOptions(
+                    timeout=int(max(cfg.llm.timeout_s, _MIN_API_TIMEOUT_S) * 1000)),
+            )
+        self._client = _CLIENTS[self.api_key]
         logger.info(
             f"Gemini client ready (model={self.model_name}, timeout={cfg.llm.timeout_s}s)"
         )
 
-    def _build_config(self, sys_prompt: str):
+    def _build_config(self, sys_prompt: str, model: Optional[str] = None):
         from google.genai import types
 
+        model = model or self.model_name
         kwargs: dict[str, Any] = dict(
             system_instruction=sys_prompt,
             max_output_tokens=self.max_tokens,
@@ -210,13 +232,15 @@ class LLM:
         # gemini-2.5-* think by default; that latency and token spend is not
         # acceptable on a phone call, and it can consume the entire output
         # budget leaving an empty response.
-        if "2.5" in self.model_name and cfg.llm.thinking_budget is not None:
+        if model.startswith("gemini-3"):
+            kwargs["thinking_config"] = types.ThinkingConfig(thinking_level="minimal")
+        elif "2.5" in model and cfg.llm.thinking_budget is not None:
             try:
                 kwargs["thinking_config"] = types.ThinkingConfig(
                     thinking_budget=cfg.llm.thinking_budget
                 )
             except Exception as e:
-                logger.debug(f"ThinkingConfig unsupported for {self.model_name}: {e}")
+                logger.debug(f"ThinkingConfig unsupported for {model}: {e}")
         return types.GenerateContentConfig(**kwargs)
 
     def _build_contents(
@@ -308,33 +332,89 @@ class LLM:
 
     # ── transport ───────────────────────────────────────────
     def _request(self, contents, sys_prompt: str, tools=None):
-        """One Gemini call with retries. Returns (response, last_error)."""
-        response = None
-        last_error: Optional[Exception] = None
-        for attempt in range(1, cfg.llm.max_retries + 1):
+        """One answer from Gemini. Returns (response, error).
+
+        If a model fails, or has not answered after `hedge_s`, the backup is
+        asked as well and the first answer wins. Never takes longer than
+        `timeout_s`: someone is waiting on the line.
+        """
+        if time.time() < _RESTING.get(_ALL, 0.0):
+            return None, TimeoutError("LLM not answering; trying again shortly")
+
+        backup = cfg.llm.backup_model or self.model_name
+        main_resting = time.time() < _RESTING.get(self.model_name, 0.0)
+        models = [backup if main_resting else self.model_name]
+        models += [backup] * (cfg.llm.max_retries - 1)
+
+        results: queue.Queue = queue.Queue()
+
+        def call(model: str) -> None:
             try:
-                config = self._build_config(sys_prompt)
+                config = self._build_config(sys_prompt, model)
                 if tools:
                     from google.genai import types
 
                     config.tools = [types.Tool(function_declarations=[
                         types.FunctionDeclaration(**t) for t in tools])]
-                response = self._client.models.generate_content(
-                    model=self.model_name, contents=contents, config=config)
+                answer = self._client.models.generate_content(
+                    model=model, contents=contents, config=config)
+                _RESTING.pop(_ALL, None)      # even a late answer shows it is back
+                results.put((model, answer, None))
+            except Exception as e:  # noqa: BLE001 - handed to the waiting thread
+                results.put((model, None, e))
+
+        # Daemon threads, because the SDK's own timeout does not bound a whole
+        # request (26 s was seen with it set to 10) and can't be interrupted.
+        deadline = time.time() + cfg.llm.timeout_s
+        waiting, last_error = 0, None
+        while True:
+            if models:
+                threading.Thread(target=call, args=(models.pop(0),), name="gemini-call",
+                                 daemon=True).start()
+                waiting += 1
+            left = deadline - time.time()
+            try:
+                model, response, error = results.get(
+                    timeout=max(0.01, min(left, cfg.llm.hedge_s) if models else left))
+            except queue.Empty:
+                if models and time.time() < deadline:
+                    logger.warning("LLM slow; asking another model too")
+                    continue
+                last_error = last_error or TimeoutError(f"no reply within {cfg.llm.timeout_s:g}s")
                 break
-            except Exception as e:
-                last_error = e
-                if attempt >= cfg.llm.max_retries or not _is_retryable(e):
-                    logger.error(f"LLM call failed ({type(e).__name__}): {e}")
-                    break
-                delay = cfg.llm.retry_base_delay_s * (2 ** (attempt - 1))
-                delay += random.uniform(0, delay * 0.25)  # jitter
-                logger.warning(
-                    f"LLM attempt {attempt}/{cfg.llm.max_retries} failed "
-                    f"({type(e).__name__}); retrying in {delay:.1f}s"
-                )
-                time.sleep(delay)
-        return response, last_error
+            waiting -= 1
+            if error is None:
+                if model != self.model_name and not main_resting:
+                    _RESTING[self.model_name] = time.time() + _REST_S
+                return response, None
+            last_error = error
+            logger.warning("LLM call to %s failed (%s)", model, type(error).__name__)
+            if not _is_retryable(error):
+                return None, error
+            if models and models[0] == model:       # same model again: give it a moment
+                delay = cfg.llm.retry_base_delay_s * random.uniform(1, 1.25)
+                time.sleep(max(0.0, min(delay, deadline - time.time())))
+            elif not models and not waiting:
+                break
+        _RESTING[_ALL] = time.time() + _REST_ALL_S
+        logger.error("LLM gave no answer (%s): %s", type(last_error).__name__, last_error)
+        return None, last_error
+
+    def warm_up(self) -> None:
+        """Open the connection to each model before the first caller needs it.
+
+        The first request of a process can take several seconds. Never raises.
+        """
+        if not self.is_configured:
+            return
+        for model in filter(None, (self.model_name, cfg.llm.backup_model)):
+            try:
+                self._ensure_client()
+                self._client.models.generate_content(
+                    model=model, contents="Hi", config=self._build_config("Reply with one word.", model))
+                logger.info("LLM warm-up: %s ok", model)
+            except Exception as e:  # noqa: BLE001 - a turn will report it if it matters
+                logger.warning("LLM warm-up: %s failed (%s)", model, type(e).__name__)
 
     def step(self, system_prompt: str, contents: list, tools: Optional[list] = None) -> "StepResult":
         """One model step with optional function calling. Never raises.
