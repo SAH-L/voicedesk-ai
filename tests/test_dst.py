@@ -401,3 +401,15 @@ def test_emergency_detection(text, expected):
     from core.nlu.dst import _EMERGENCY_RE
 
     assert bool(_EMERGENCY_RE.search(text)) is expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("yes", True), ("yes please", True), ("ok book it", True), ("that's right", True),
+    ("sounds good, thank you", True), ("go ahead", True), ("do it", True),
+    ("I'm good, thanks", False), ("is that right", False), ("no", False), ("thanks", False),
+    ("yes make it 3 nights", False), ("ok what about Tuesday", False), ("yes cancel it", False),
+])
+def test_only_a_plain_yes_confirms(text, expected):
+    from core.nlu.dst import is_plain_yes
+
+    assert is_plain_yes(text) is expected

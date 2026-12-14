@@ -196,9 +196,14 @@ _AGREEABLE = _AFFIRM | frozenset(
     "appointment room visit a everything".split())
 _AGREE_PHRASE_RE = re.compile(r"\b(go ahead|book it|do it|please do|of course)\b", re.IGNORECASE)
 
+# "Is that right" is a question even when speech-to-text drops the "?", and
+# "I'm good, thanks" declines.
+_NOT_A_YES_RE = re.compile(r"^\s*(is|are|am|was)\b|\bi(['\u2019]?m| am) (all )?(good|fine|ok|okay)\b",
+                           re.IGNORECASE)
+
 
 def is_plain_yes(text: str, kind: str = "book") -> bool:
-    if text.strip().endswith("?"):
+    if text.strip().endswith("?") or _NOT_A_YES_RE.search(text):
         return False
     words = re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
     extra = {"cancel": {"cancel"}, "update": {"change", "move", "reschedule"}}.get(kind, set())
