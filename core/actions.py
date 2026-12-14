@@ -30,6 +30,7 @@ class ActionOutcome:
     text: str
     booking_ref: Optional[str] = None
     error: Optional[str] = None
+    slot_taken: bool = False        # nothing was saved; ask for another time
 
 
 def run_action(conn, profile_id: str, intent: str, slots: dict) -> ActionOutcome:
@@ -68,8 +69,8 @@ def run_action(conn, profile_id: str, intent: str, slots: dict) -> ActionOutcome
             return ActionOutcome(get_action_response(intent, slots, {"bookings": found}))
     except db.SlotTakenError:
         return ActionOutcome(
-            "Sorry, that time is already taken, so I haven't booked it. "
-            "Could you ask again with a different time?")
+            "Sorry, that time is already taken, so I haven't saved it. "
+            "What other time would work for you?", slot_taken=True)
     except Exception as e:  # noqa: BLE001 - never say "done" on a failed write
         return ActionOutcome(SORRY_NOT_SAVED, error=f"{type(e).__name__}: {e}")
 
