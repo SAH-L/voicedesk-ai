@@ -5,6 +5,8 @@ and takes bookings. Speech in, speech out, over a local microphone. Runs entirel
 your computer (only the Gemini API is online). Switchable business
 profiles (clinic, hotel, college) live in `profiles/*.json`; a web UI and local API sit on top.
 
+Built as a college mini-project.
+
 ```
 Mic → Preprocess → VAD → STT → Joint NLU → DST → Router → [LLM] → Guardrails → TTS → Speaker
 ```
@@ -117,9 +119,8 @@ directory.
 
 These are design boundaries, not defects:
 
-- **No backend.** "Your appointment is booked" is a sentence, not a
-  transaction. There is no database or calendar; nothing is persisted or
-  retrievable.
+- **Local bookings only.** Bookings are saved in SQLite (`data/agent.db`); there is
+  no link to a real calendar or business system.
 - **Closed intent set.** The NLU handles the 30 intents it was trained on.
   Anything outside that falls through to the LLM.
 - **No retrieval.** The LLM is grounded by a fixed knowledge block in the
@@ -139,6 +140,11 @@ config.py               all settings, device policy, business rules
 main.py                 entry point (voice / --text / --check)
 core/
   pipeline.py           orchestration loop, barge-in, error isolation
+  agent.py              turn handling with the trained model and state machine
+  llm_agent.py          turn handling led by Gemini
+  hybrid_agent.py       trained model and Gemini together
+  actions.py            booking actions
+  profile.py            loads and checks business profiles
   audio_input.py        bounded mic capture
   audio_output.py       playback with real interruption
   audio_preprocessor.py per-chunk HPF, per-utterance denoise + AGC
@@ -158,8 +164,12 @@ core/
     slots.py            date/time/phone/service normalisation
     confidence.py       routing confidence
     logger.py           redacted, rotating turn log
+app/                    local FastAPI server
+web/                    React web UI
+storage/                SQLite bookings and history
+profiles/               one JSON file per business
 scripts/                dataset generation, training, model upload
 data/                   training data
-docs/                   architecture diagram
+docs/                   architecture diagram, demo script
 tests/                  pytest suite
 ```
